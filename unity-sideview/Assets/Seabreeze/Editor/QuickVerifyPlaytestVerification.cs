@@ -92,7 +92,8 @@ namespace Seabreeze.Editor
             var entry = AssetDatabase.LoadAssetAtPath<SceneAsset>("Assets/Seabreeze/Scenes/Street.unity");
             EditorSceneManager.playModeStartScene = entry;
 
-            SetGameViewSize(1920, 1080);
+            if (!Application.isBatchMode)
+                SetGameViewSize(1920, 1080);
             EditorApplication.EnterPlaymode();
         }
 
@@ -121,6 +122,7 @@ namespace Seabreeze.Editor
 
         static void CaptureGameView(string fileName)
         {
+            if (Application.isBatchMode) return;
             Canvas.ForceUpdateCanvases();
             var type = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.GameView");
             var view = EditorWindow.GetWindow(type);
@@ -348,16 +350,28 @@ namespace Seabreeze.Editor
                     return;
                 }
 
-                // Stage 10: Wait for Force Daily Pulse completion, then test two-way Phone chat with Z
+                // Stage 10: Wait for Force Daily Pulse completion, verify real AI output, then test two-way Phone chat with Z
                 if (stage == 10)
                 {
-                    if (!ctrl.LastActionStatus.Contains("AI 日常脉冲已完成"))
+                    if (ctrl.IsPulseBusy) return;
+                    if (!ctrl.LastActionStatus.StartsWith("AI 脉冲完成：", StringComparison.Ordinal) &&
+                        !ctrl.LastActionStatus.StartsWith("AI 日常脉冲已完成", StringComparison.Ordinal))
                     {
-                        if (ctrl.LastActionStatus.Contains("脉冲失败"))
+                        if (ctrl.LastActionStatus.Contains("脉冲失败") || ctrl.LastActionStatus.Contains("尚未就绪"))
                             throw new Exception(ctrl.LastActionStatus);
                         return;
                     }
-                    Require(true, "Force Daily Pulse (/api/game/daily/pulse · force) completed against MemoryLab");
+                    var cp = JObject.Parse(gs.State.memory.checkpoint ?? "{}");
+                    var daily = (cp["daily"] ?? cp["world"]?["daily"]) as JObject;
+                    int outreachCount = (daily?["outreach"] as JArray)?.Count ?? 0;
+                    int approachCount = (daily?["approaches"] as JArray)?.Count ?? 0;
+                    int overrideCount = (daily?["overrides"] as JObject)?.Properties().Count() ?? 0;
+                    Require(outreachCount + approachCount + overrideCount >= 1,
+                        $"Force Daily Pulse produced real AI daily output on Morning (outreach={outreachCount}, approaches={approachCount}, overrides={overrideCount})");
+                    details["morningForcePulseStatus"] = ctrl.LastActionStatus;
+                    details["morningOutreachCount"] = outreachCount;
+                    details["morningApproachCount"] = approachCount;
+                    details["morningOverrideCount"] = overrideCount;
                     overlay.SetExpanded(false);
 
                     var phoneData = Object.FindFirstObjectByType<PhoneDataService>();
@@ -412,15 +426,41 @@ namespace Seabreeze.Editor
                     return;
                 }
 
-                // Stage 14: Verify Day 3 Evening state & memory worldId preservation, capture 07, finish!
+                // Stage 14: Verify Day 3 Evening state & memory worldId preservation, capture 07, then trigger Force Pulse in Evening!
                 if (stage == 14)
                 {
-                    if (ctrl.IsBusy || WorldDirector.Instance.IsTransitioning || !gs.Memory.Client.Synchronized) return;
+                    if (ctrl.IsBusy || WorldDirector.Instance.IsTransitioning || !gs.Memory.Client.CanGenerate) return;
                     Require(gs.State.day == 3 && gs.Clock.Period == TimePeriod.Evening,
                         "Fast-forward button advanced clock to Day 3 Evening");
                     Require(gs.State.memory.worldId == initialWorldId,
                         "Memory-preserving fast-forward retained exact worldId and prior conversations");
                     CaptureGameView("07-day3-evening-fastforward.png");
+
+                    overlay.SetExpanded(true);
+                    FindPluginButton("Tab 2")?.onClick.Invoke();
+                    var eveningForceBtn = FindPluginButton("Force Pulse");
+                    Require(eveningForceBtn != null && eveningForceBtn.interactable,
+                        "Force Pulse button is ready and interactable on Day 3 Evening");
+                    eveningForceBtn.onClick.Invoke();
+                    stage = 15;
+                    nextStepAt = EditorApplication.timeSinceStartup + 1.0;
+                    return;
+                }
+
+                // Stage 15: Verify Force Pulse ALSO works in Evening (non-Morning period) and produces concrete AI reaction!
+                if (stage == 15)
+                {
+                    if (ctrl.IsPulseBusy) return;
+                    if (!ctrl.LastActionStatus.StartsWith("AI 脉冲完成：", StringComparison.Ordinal) &&
+                        !ctrl.LastActionStatus.StartsWith("AI 日常脉冲已完成", StringComparison.Ordinal))
+                    {
+                        if (ctrl.LastActionStatus.Contains("脉冲失败") || ctrl.LastActionStatus.Contains("尚未就绪"))
+                            throw new Exception("Evening Force Pulse failed: " + ctrl.LastActionStatus);
+                        return;
+                    }
+                    Require(ctrl.LastActionStatus.StartsWith("AI 脉冲完成：", StringComparison.Ordinal),
+                        "Evening Force Pulse produced concrete islander reaction: " + ctrl.LastActionStatus);
+                    details["eveningForcePulseStatus"] = ctrl.LastActionStatus;
 
                     Require(runtimeErrors.Count == 0,
                         "Zero runtime Errors or Exceptions logged throughout full Playtest");

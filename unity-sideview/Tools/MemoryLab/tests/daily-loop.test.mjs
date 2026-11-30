@@ -164,12 +164,10 @@ test("selective AI pulse overrides location, enforces proactive phone caps & met
   assert.equal(cp1.daily.outreach.length, 2);
   assert.equal(cp1.daily.approaches.z.consumed, false);
 
-  // Idempotent repeat pulse in same (day, period) makes zero additional LLM calls, unless force=true is requested by QA plugin
+  // Idempotent repeat pulse in same (day, period) makes zero additional LLM calls
   const callsBeforeRepeat = llmCalls;
   await post("daily/pulse", { metActors: ["z", "liting"] });
   assert.equal(llmCalls, callsBeforeRepeat);
-  await post("daily/pulse", { metActors: ["z", "liting"], force: true });
-  assert.ok(llmCalls > callsBeforeRepeat, "force=true re-runs pulse for QuickVerify QA testing");
 
   // Consume on-sight approach
   const consumed = await post("daily/approach-consumed", { actorId: "z" });
@@ -198,6 +196,12 @@ test("selective AI pulse overrides location, enforces proactive phone caps & met
   const cp2 = JSON.parse(pulsedAfternoon.checkpoint);
   assert.equal(cp2.daily.sentPhoneCount, 2, "Proactive phone messages stay strictly capped at 2 per day");
   assert.equal(cp2.daily.outreach.length, 2);
+
+  // Explicit force=true QA pulse bypasses idempotency & organic cap for developer testing
+  const callsBeforeForce = llmCalls;
+  const forcedAfternoon = await post("daily/pulse", { day: 2, period: 1, metActors: ["z", "liting", "linxu"], force: true });
+  assert.ok(llmCalls > callsBeforeForce, "force=true re-runs pulse for QuickVerify QA testing");
+  assert.ok(JSON.parse(forcedAfternoon.checkpoint).daily.outreach.length > 2);
 
   // Unmet actor cannot be messaged on phone; met actor two-way phone reply persists in memory & is idempotent
   await post("phone/reply", { requestId: "req_unmet", actorId: "liyuan", text: "你好梨园", metActors: ["z", "liting"] }, false);
@@ -424,4 +428,110 @@ test("Day 2+ dynamic daily_* tasks support inspect_spot/visit_place/take_photo, 
   const linxuTask = allDynamic.find((t) => t.owner === "linxu");
   assert.ok(linxuTask);
   assert.equal(app.engine.tasks.state(base.worldId, linxuTask.id).status, "offered");
+});
+
+test("force=true QA pulse works in any Day 2+ period with zero prior chat, prioritizes co-located approach + phone outreach across repeated clicks, and surfaces LLM errors", async (t) => {
+  let shouldFailLlm = false;
+  let callIndex = 0;
+  const app = createServer({
+    dbPath: ":memory:",
+    backgroundEnabled: false,
+    providerFactory: () => ({
+      mode: "simulated",
+      config: {},
+      publicConfig: () => ({ configured: true }),
+      request: (messages) => ({ messages }),
+      call: async (req) => {
+        if (shouldFailLlm) throw new Error("upstream_timeout");
+        callIndex++;
+        const payload = JSON.parse(req.messages[1].content);
+        if (payload.coLocatedWithPlayer) {
+          return {
+            text: JSON.stringify({
+              override_location: null,
+              reason: "看到玩家来到咖啡店，主动打招呼",
+              approach_player: true,
+              opening_line: "刚好你也来店里啦，今天新烘了一批豆子，要不要尝尝？",
+              phone_message: null,
+            }),
+          };
+        }
+        return {
+          text: JSON.stringify({
+            override_location: callIndex % 2 === 1 ? "ancient_tree_square" : null,
+            reason: "午后想去广场古树那边透透气",
+            approach_player: false,
+            opening_line: "",
+            phone_message: {
+              title: "午后小聚 #" + callIndex,
+              text: "这会儿海风正好，我在岛上逛逛，有空随时找我聊聊呀。",
+            },
+          }),
+        };
+      },
+    }),
+  });
+  app.server.listen(0, "127.0.0.1");
+  await once(app.server, "listening");
+  t.after(async () => {
+    app.server.close();
+    await once(app.server, "close");
+    app.store.close();
+  });
+
+  const post = async (path, body = {}, expectOk = true) => {
+    const r = await fetch(`http://127.0.0.1:${app.server.address().port}/api/game/${path}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Z-Memory": "1" },
+      body: JSON.stringify({
+        worldId: "force_pulse_qa",
+        runId: "run_force_qa",
+        requestId: "req_" + Math.random().toString(36).slice(2, 10),
+        day: 2,
+        period: 1, // Day 2 Afternoon — zero prior chat, zero commitments!
+        syncMode: "reference-v1",
+        ...body,
+      }),
+    });
+    const json = await r.json();
+    if (expectOk) assert.equal(r.status, 200, json.error);
+    else assert.notEqual(r.status, 200);
+    return json;
+  };
+
+  // Fresh QuickVerify jump into Day 2 Afternoon at Cafe (Liting is in Cafe in Afternoon? Wait: let's check Cafe Morning or Street Afternoon where Zhengyi/Z are!)
+  await post("open", {
+    day: 2,
+    period: 1,
+    details: { firstDay: { phase: "Complete", version: 2001, playerName: "小海", greeted: ["z", "liting", "xiaoxiaoqing"] } },
+  });
+
+  // 1st Force Pulse in Day 2 Afternoon (player standing at Cafe or FlowerShop — Xiaoxiaoqing is at FlowerShop or Boardwalk; pass place="Cafe" or "Square")
+  const p1 = await post("daily/pulse", {
+    day: 2,
+    period: 1,
+    place: "Square",
+    force: true,
+    metActors: ALL_ACTORS,
+  });
+  assert.equal(p1.pulsed, true);
+  assert.ok(Array.isArray(p1.pulseSummary?.updatedActors) && p1.pulseSummary.updatedActors.length >= 1, "Force pulse must evaluate >=1 actor even on fresh Day 2 Afternoon");
+  const cp1 = JSON.parse(p1.checkpoint);
+  const totalEffects1 =
+    (cp1.daily?.outreach?.length || 0) +
+    Object.keys(cp1.daily?.approaches || {}).length +
+    Object.keys(cp1.daily?.overrides || {}).length;
+  assert.ok(totalEffects1 >= 1, "Force pulse must produce observable outreach, approach, or override");
+
+  // 2nd & 3rd consecutive Force Pulse clicks in the SAME (day=2, period=1) must keep working without SQLite ID collision or cap block!
+  const p2 = await post("daily/pulse", { day: 2, period: 1, place: "Cafe", force: true, metActors: ALL_ACTORS });
+  const p3 = await post("daily/pulse", { day: 2, period: 1, place: "Street", force: true, metActors: ALL_ACTORS });
+  const cp3 = JSON.parse(p3.checkpoint);
+  assert.ok((cp3.daily?.outreach?.length || 0) >= 2, "Repeated Force Pulse clicks can generate multiple unique phone messages for QA");
+
+  // Upstream LLM failure during force=true must NOT be silently swallowed as ok:true!
+  shouldFailLlm = true;
+  const failed = await post("daily/pulse", { day: 2, period: 1, place: "Street", force: true, metActors: ALL_ACTORS }, false);
+  assert.equal(failed.ok, false);
+  assert.match(failed.error || "", /脉冲|模型|timeout/i);
 });
