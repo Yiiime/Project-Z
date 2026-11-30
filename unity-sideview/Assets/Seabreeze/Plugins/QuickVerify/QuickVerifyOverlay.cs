@@ -39,7 +39,7 @@ namespace Seabreeze.QuickVerify
         {
             (PlaceId.Street, "公共街"),
             (PlaceId.Square, "市民广场"),
-            (PlaceId.Cafe, "咖啡馆"),
+            (PlaceId.Cafe, "咖啡店"),
             (PlaceId.FlowerShop, "花店"),
             (PlaceId.PhotoStudio, "照相馆"),
             (PlaceId.Harbor, "码头"),
@@ -152,7 +152,7 @@ namespace Seabreeze.QuickVerify
             canvasRect = (RectTransform)go.transform;
 
             // Top-right high-contrast clickable pill (uses only CJK + standard ASCII/symbols in SeabreezeChinese)
-            pillRoot = MakeBox("QuickVerify Pill", canvasRect, TR, TR, new Vector2(-20f, -16f), new Vector2(268f, 42f), HighlightBg);
+            pillRoot = MakeBox("QuickVerify Pill", canvasRect, TR, TR, new Vector2(-20f, -16f), new Vector2(340f, 44f), HighlightBg);
             var pillOutline = pillRoot.gameObject.AddComponent<Outline>();
             pillOutline.effectColor = new Color(0.85f, 0.96f, 0.94f, 0.55f);
             pillOutline.effectDistance = new Vector2(1.2f, -1.2f);
@@ -160,10 +160,11 @@ namespace Seabreeze.QuickVerify
             pillBtn.targetGraphic = pillRoot.GetComponent<Image>();
             pillBtn.navigation = new Navigation { mode = Navigation.Mode.None };
             pillBtn.onClick.AddListener(ToggleExpanded);
-            pillLabel = MakeText("Pill text", pillRoot, TL, TL, Vector2.zero, new Vector2(268f, 42f), "★ 测试跳关 [Ctrl+K]", 16f, TextMain, TextAlignmentOptions.Center);
+            pillLabel = MakeText("Pill text", pillRoot, TL, TL, Vector2.zero, new Vector2(340f, 44f), "★ 测试跳关 [Ctrl+K]", 15.5f, TextMain, TextAlignmentOptions.Center);
+            pillLabel.textWrappingMode = TextWrappingModes.NoWrap;
 
             // Main expandable drawer
-            panelRoot = MakeBox("QuickVerify Drawer", canvasRect, TR, TR, new Vector2(-20f, -66f), new Vector2(540f, 706f), GlassBg);
+            panelRoot = MakeBox("QuickVerify Drawer", canvasRect, TR, TR, new Vector2(-20f, -68f), new Vector2(540f, 706f), GlassBg);
             var outline = panelRoot.gameObject.AddComponent<Outline>();
             outline.effectColor = new Color(0.75f, 0.82f, 0.98f, 0.32f);
             outline.effectDistance = new Vector2(1.2f, -1.2f);
@@ -220,7 +221,7 @@ namespace Seabreeze.QuickVerify
             string where = s.IsAtTitle ? "标题页" : $"{GameUI.PlaceName(s.CurrentPlace)} ({s.CurrentPlace})";
             string dayInfo = s.IsAtTitle ? "标题页" : $"D{s.Clock.Day}·{GameClock.PeriodName(s.Clock.Period)}";
             string speedInfo = ctrl != null && ctrl.SpeedMultiplier > 1.01f ? $" {ctrl.SpeedMultiplier:0.#}x" : "";
-            pillLabel.text = $"★ 测试外挂 · {dayInfo}{speedInfo} [Ctrl+K]";
+            pillLabel.text = $"★ 测试跳关 · {dayInfo}{speedInfo} [Ctrl+K]";
 
             if (!panelRoot.gameObject.activeSelf) return;
             string phase = s.State?.firstDay != null ? s.State.firstDay.phase.ToString() : "Legacy";

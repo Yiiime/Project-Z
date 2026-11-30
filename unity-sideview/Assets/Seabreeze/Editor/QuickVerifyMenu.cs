@@ -14,21 +14,42 @@ namespace Seabreeze.Editor
 
         static QuickVerifyMenu()
         {
-            EditorApplication.delayCall += EnsureEntrySceneIfUntitled;
+            EditorApplication.update += EnsureEntrySceneTick;
+            EditorSceneManager.activeSceneChangedInEditMode += (_, __) => SyncPlayModeStartScene();
             EditorApplication.playModeStateChanged += state =>
             {
                 if (state == PlayModeStateChange.ExitingEditMode)
-                    EnsureEntrySceneIfUntitled();
+                    SyncPlayModeStartScene();
             };
         }
 
-        static void EnsureEntrySceneIfUntitled()
+        static void SyncPlayModeStartScene()
         {
-            if (Application.isBatchMode || EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlaying)
-                return;
+            if (Application.isBatchMode) return;
             var active = EditorSceneManager.GetActiveScene();
-            if (string.IsNullOrEmpty(active.path) && !active.isDirty && System.IO.File.Exists(EntryScenePath))
+            if (string.IsNullOrEmpty(active.path))
+            {
+                var entry = AssetDatabase.LoadAssetAtPath<SceneAsset>(EntryScenePath);
+                if (entry != null) EditorSceneManager.playModeStartScene = entry;
+            }
+            else if (EditorSceneManager.playModeStartScene != null)
+            {
+                EditorSceneManager.playModeStartScene = null;
+            }
+        }
+
+        static void EnsureEntrySceneTick()
+        {
+            if (Application.isBatchMode || EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlayingOrWillChangePlaymode)
+                return;
+            EditorApplication.update -= EnsureEntrySceneTick;
+            SyncPlayModeStartScene();
+            var active = EditorSceneManager.GetActiveScene();
+            if (string.IsNullOrEmpty(active.path) && active.rootCount <= 2 && AssetDatabase.LoadAssetAtPath<SceneAsset>(EntryScenePath) != null)
+            {
                 EditorSceneManager.OpenScene(EntryScenePath);
+                EditorSceneManager.playModeStartScene = null;
+            }
         }
 
         [MenuItem(Root + "★ 一键启动 Day 2 上午测试（自动切本地服务 + Play）", priority = 0)]
