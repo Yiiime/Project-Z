@@ -21,7 +21,7 @@ namespace Seabreeze
         readonly Dictionary<string,Conversation> sessions = new Dictionary<string,Conversation>();
         readonly Dictionary<NpcPresence,Conversation> held = new Dictionary<NpcPresence,Conversation>();
         readonly Dictionary<string,float> cooldown = new Dictionary<string,float>();
-        Conversation player; float nextDecision; int planner;
+        Conversation player; float nextDecision, playerApproachCooldownUntil; int planner;
         public NpcPresence PlayerActor => player?.first;
         public NpcPresence First => sessions.Values.FirstOrDefault(c=>!c.player)?.first;
         public NpcPresence Second => sessions.Values.FirstOrDefault(c=>!c.player)?.second;
@@ -45,7 +45,19 @@ namespace Seabreeze
             foreach(var c in sessions.Values.ToArray())if(!WorldReady||!Present(c.first)||(!c.player&&c.stage!="选择是否交谈"&&!Present(c.second))||(!c.player&&Time.unscaledTime-c.started>MemoryRuntimeConfig.Settings.conversationTimeout))Finish(c,false);
             if(!WorldReady||!memory.Client.CanGenerate||Time.unscaledTime<nextDecision||sessions.Values.Any(c=>!c.player))return;
             nextDecision=Time.unscaledTime+MemoryRuntimeConfig.Settings.decisionInterval;
-            var actors=memory.Spawner.Actors.Where(Eligible).ToArray();if(actors.Length<2)return;
+            var actors=memory.Spawner.Actors.Where(Eligible).ToArray();
+            if(player==null&&world.Player!=null&&Time.unscaledTime>=playerApproachCooldownUntil&&!(GameUI.Instance?.HasOverlay??false)&&!(session.Dialogue?.IsOpen??false)&&memory.Daily!=null)
+            {
+                var proactive=actors.FirstOrDefault(a=>Vector2.Distance(a.transform.position,world.Player.position)<=10f&&memory.Daily.TryGetPendingApproach(a.npcId,out _,out _));
+                if(proactive!=null&&memory.Daily.TryGetPendingApproach(proactive.npcId,out string approachId,out string openingLine))
+                {
+                    var approachConv=new Conversation{id="approach_"+Guid.NewGuid().ToString("N"),first=proactive,stage="主动搭话",started=Time.unscaledTime};
+                    sessions[approachConv.id]=approachConv;Hold(approachConv,proactive);
+                    StartCoroutine(ApproachPlayer(approachConv,approachId,openingLine));
+                    return;
+                }
+            }
+            if(actors.Length<2)return;
             for(int n=0;n<actors.Length;n++)
             {
                 var first=actors[(planner++)%actors.Length];
@@ -99,6 +111,40 @@ namespace Seabreeze
             }
             Finish(c,true);
         }
+        IEnumerator ApproachPlayer(Conversation c, string approachId, string openingLine)
+        {
+            playerApproachCooldownUntil = Time.unscaledTime + 25f;
+            memory.Daily?.ConsumeApproach(c.first.npcId, approachId);
+            if (world.Player == null || !Present(c.first)) { Finish(c, false); yield break; }
+            c.first.ConversationPartner = world.Player;
+            c.first.Movement.SetInteractionHold(false);
+            float side = c.first.transform.position.x <= world.Player.position.x ? -1.25f : 1.25f;
+            Vector2 target = new Vector2(world.Player.position.x + side, c.first.transform.position.y);
+            if (Vector2.Distance(c.first.transform.position, world.Player.position) > 1.8f)
+            {
+                if (c.first.Movement.MoveForConversation(target, world.Player.position.x >= c.first.transform.position.x ? 1 : -1))
+                {
+                    float until = Time.unscaledTime + 6f;
+                    while (!c.cancelled && Present(c.first) && world.Player != null && c.first.Movement.IsMoving &&
+                           Vector2.Distance(c.first.transform.position, world.Player.position) > 1.75f && Time.unscaledTime < until)
+                        yield return null;
+                }
+            }
+            if (c.cancelled || !Present(c.first) || world.Player == null || Vector2.Distance(c.first.transform.position, world.Player.position) > 4.5f)
+            {
+                Finish(c, false);
+                yield break;
+            }
+            c.first.Movement.SetInteractionHold(true);
+            memory.View.ShowLine(c.first.npcId, openingLine, c.first.transform.position, false);
+            memory.PublishStoryEvent("proactive_approach_" + approachId,
+                SevenCharacterCatalog.Name(c.first.npcId) + "在" + GameUI.PlaceName(session.CurrentPlace) + "主动走近" + PlayerIdentity.DisplayName + "说：" + openingLine,
+                new[] { c.first.npcId, "player" }, true);
+            session.Story?.Notify(SevenCharacterCatalog.Name(c.first.npcId) + "走过来向你搭话 · 按 E 交谈");
+            float readUntil = Time.unscaledTime + NpcSpeechBubble.ReadDuration(openingLine);
+            while (!c.cancelled && player == null && Time.unscaledTime < readUntil) yield return null;
+            Finish(c, true);
+        }
         public void BeginPlayer(NpcPresence npc)
         {
             if(!Present(npc))return;
@@ -146,6 +192,7 @@ namespace Seabreeze
             if (!IntroductionReady || player.introductionReported) return;
             player.introductionReported = true;
             session.FirstDay?.ConversationCompleted(player.first.npcId, player.id, player.lastEvidence);
+            memory.TaskObserver?.RecordTalkCompleted(player.first.npcId, player.lastEvidence);
         }
         public void RequestPlayerReply(){if(player!=null&&!player.sending){memory.Client.StopSpeech();player.sending=true;StartCoroutine(PlayerReply(player));}}
         public void Cancel(string reason="玩家结束交谈"){if(player!=null)Finish(player,false,reason=="玩家结束交谈");else foreach(var c in sessions.Values.ToArray())Finish(c,false);}

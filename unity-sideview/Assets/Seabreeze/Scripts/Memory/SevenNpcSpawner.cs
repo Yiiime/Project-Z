@@ -36,7 +36,7 @@ namespace Seabreeze
             // Preparation belongs inside the opaque part of a scene transition.
             // Movement still observes WorldDirector.IsTransitioning and stays blocked.
             Clear();stage=destination;
-            try{session.Memory.Actions.PrepareScene(stage);Spawn();prepared=true;}
+            try{session.Memory.Actions.PrepareScene(stage);session.Memory.Venues?.PopulateStage(stage);Spawn();prepared=true;}
             catch(System.Exception error)
             {
                 Clear();
@@ -50,13 +50,56 @@ namespace Seabreeze
                 if(actor==null||actor.Movement==null||!actor.Movement.IsReady)return false;
             return true; // An intentionally empty location needs no extra frame.
         }
+        bool UseDailySchedule => session != null && session.State != null &&
+            (session.State.day >= 2 || (session.State.firstDay != null && !(session.FirstDay?.Active ?? false)));
+
+        public PlaceId ResolveScheduledPlace(string actorId)
+        {
+            var def = SevenCharacterCatalog.Find(actorId);
+            if (def == null) return PlaceId.Street;
+            ResolvePlacement(def, out var place, out _);
+            return place;
+        }
+
+        void ResolvePlacement(SevenCharacter definition, out PlaceId targetPlace, out float targetX)
+        {
+            targetPlace = definition.Place;
+            targetX = definition.x;
+            if (!UseDailySchedule || session?.State == null) return;
+            var slot = definition.SlotFor(session.Clock.Period);
+            if (slot != null)
+            {
+                targetPlace = slot.ResolvedPlace;
+                targetX = slot.x;
+            }
+            string cpText = session.State.memory?.checkpoint;
+            if (!string.IsNullOrEmpty(cpText))
+            {
+                try
+                {
+                    var cp = JObject.Parse(cpText);
+                    var ov = (cp["daily"]?["overrides"]?[definition.id] ?? cp["world"]?["daily"]?["overrides"]?[definition.id]) as JObject;
+                    if (ov != null && (int?)ov["day"] == session.State.day && (int?)ov["period"] == session.State.period &&
+                        System.Enum.TryParse((string)ov["place"], out PlaceId overridePlace))
+                    {
+                        targetPlace = overridePlace;
+                        targetX = (float?)ov["x"] ?? targetX;
+                    }
+                }
+                catch { }
+            }
+        }
+
         void Spawn()
         {
             foreach(var old in stage.GetComponentsInChildren<NpcPresence>(true))old.gameObject.SetActive(false);
             var staged=session.FirstDay?.StagedCast(stage.place);
-            foreach(var definition in staged??SevenCharacterCatalog.Actors.Where(a=>session.Memory.Actions.UsesSavedPosition(a.id)
-                ?session.State.memory.positions.Find(p=>p.actorId==a.id)?.place==stage.place.ToString()
-                :a.schedule!=null&&a.schedule.Length>0?a.schedule.Any(s=>s.place==stage.place):a.Place==stage.place))
+            foreach(var definition in staged??SevenCharacterCatalog.Actors.Where(a=>{
+                if (session.Memory.Actions.UsesSavedPosition(a.id))
+                    return session.State.memory.positions.Find(p=>p.actorId==a.id)?.place==stage.place.ToString();
+                if (UseDailySchedule) { ResolvePlacement(a, out var targetPlace, out _); return targetPlace == stage.place; }
+                return a.schedule!=null&&a.schedule.Length>0?a.schedule.Any(s=>s.place==stage.place):a.Place==stage.place;
+            }))
             {
                 if(stage.place==PlaceId.Square&&session.State.day==1&&session.State.flags.Contains("firstday_square_left_"+definition.id))continue;
                 SpawnActor(definition, staged != null);
@@ -65,8 +108,10 @@ namespace Seabreeze
         NpcPresence SpawnActor(SevenCharacter definition, bool staged, float? entryX=null)
         {
                 var saved=session.State.memory.positions.Find(a=>a.actorId==definition.id&&a.place==stage.place.ToString());
+                bool sameSlotSaved = saved != null && (session.Memory.Actions.UsesSavedPosition(definition.id) || (saved.day == session.State.day && saved.period == session.State.period));
+                ResolvePlacement(definition, out _, out float scheduledX);
                 bool evening=staged&&(session.FirstDay.Phase==FirstDayPhase.WelcomeTask||session.FirstDay.Phase==FirstDayPhase.EveningReady);
-                float x=entryX??(evening&&saved!=null?saved.x:staged?session.FirstDay.CastPosition(definition.id,stage.place):saved!=null?saved.x:definition.x);
+                float x=entryX??(evening&&saved!=null?saved.x:staged?session.FirstDay.CastPosition(definition.id,stage.place):sameSlotSaved?saved.x:scheduledX);
                 var root=new GameObject("岛民 "+definition.displayName);root.transform.SetParent(stage.transform,false);
                 root.transform.position=new Vector3(Mathf.Clamp(x,-stage.width/2+1,stage.width/2-1),0,0);
                 var interact=root.AddComponent<Interactable>();interact.id=definition.id;interact.label=definition.displayName;interact.npc=true;if(staged)interact.promptOffset=new Vector3(0,3.5f,0);

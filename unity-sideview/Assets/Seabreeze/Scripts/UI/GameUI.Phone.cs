@@ -40,6 +40,7 @@ namespace Seabreeze
         void InitializePhone()
         {
             phoneData=gameObject.AddComponent<PhoneDataService>();phoneData.Initialize(session);
+            phoneData.SetChatTransport(new MemoryPhoneChatTransport(session));
             phoneData.Changed+=OnPhoneDataChanged;phoneOwner=session.State;
         }
         void DisposePhone(){if(phoneData!=null)phoneData.Changed-=OnPhoneDataChanged;}

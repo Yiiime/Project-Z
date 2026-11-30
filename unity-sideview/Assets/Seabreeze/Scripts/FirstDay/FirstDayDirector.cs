@@ -49,7 +49,7 @@ namespace Seabreeze
             get
             {
                 if (session.Clock.PendingNightRest) return "走到床边按 E，休息一夜";
-                if (!Active) return "今日休息 " + session.Clock.RestActions + "/4";
+                if (!Active) return session.Clock.LiveReady ? "夜色已至 · 按 Tab 打开手机即可进入今晚直播" : "在岛上自由走访朋友、完成委托，或小憩推进时段";
                 if (Phase == FirstDayPhase.MeetIslanders)
                 {
                     if (!session.State.firstDay.announced) return "稍等 Z 向大家介绍你";
@@ -78,7 +78,7 @@ namespace Seabreeze
                 ["version"] = (state?.stageVersion ?? 0) + session.State.day * 1000,
                 ["playerName"] = PlayerIdentity.DisplayName, ["greeted"] = new JArray(state?.greeted ?? new List<string>()),
                 ["announced"] = state?.announced ?? false, ["openingStarted"] = state?.openingStarted ?? false,
-                ["harborReady"] = state?.harborReady ?? false, ["restActions"] = session.Clock.RestActions,
+                ["harborReady"] = state?.harborReady ?? false, ["period"] = session.State.period, ["restActions"] = session.Clock.RestActions,
                 ["currentActor"] = session.Memory?.Conversations.PlayerActor?.npcId,
                 ["conversation"] = session.Memory?.Conversations.ActiveId ?? "",
                 ["place"] = session.CurrentPlace.ToString(),
@@ -136,7 +136,7 @@ namespace Seabreeze
             if (busy || planning || preparingIntroduction || live != null || invitations.Visible || (session.Memory?.PlayerChatOpen ?? false) || GameUI.Instance.HasOverlay || Time.unscaledTime < nextPlan) return;
             bool wantsPlan = Phase == FirstDayPhase.Live || Phase == FirstDayPhase.Harbor && session.State.firstDay.harborReady ||
                 Phase == FirstDayPhase.MeetIslanders && (!session.State.firstDay.announced || GreetedCount >= RequiredGreetings) ||
-                Phase == FirstDayPhase.EveningReady || !Active && session.Clock.LiveReady;
+                Phase == FirstDayPhase.EveningReady || !Active && session.Clock.LiveReady && !session.HasFlag("live_notified_day_" + session.State.day);
             if (wantsPlan && session.Memory.Spawner.IsStageReady(world.Stage) && (session.Memory?.Client.CanGenerate ?? false)) RequestPlan();
         }
         void PrepareIntroduction()
@@ -170,7 +170,17 @@ namespace Seabreeze
                 if (Active) owner.firstDay.agentRequest = "";
                 if (Phase != phase || (owner.firstDay?.stageVersion ?? 0) != version || session.Memory.PlayerChatOpen || world.IsTransitioning || busy || GameUI.Instance.HasOverlay) return;
                 var plan = reply.storyPlan; string tool = (string)plan?["tool"];
-                if (tool == "open_live") { if (Phase == FirstDayPhase.Live) OpenLive(true); else if (Phase == FirstDayPhase.EveningReady || session.Clock.LiveReady) StartCoroutine(NotifyLive()); }
+                if (tool == "open_live")
+                {
+                    if (Phase == FirstDayPhase.Live) OpenLive(true);
+                    else if (Phase == FirstDayPhase.EveningReady) StartCoroutine(NotifyLive());
+                    else if (!Active && session.Clock.LiveReady)
+                    {
+                        session.SetFlag("live_notified_day_" + session.State.day);
+                        session.Save();
+                        session.Story.Notify("夜色渐深，Z 的直播间已经就绪 · 随时按 Tab 打开手机进入「直播」");
+                    }
+                }
                 else if (tool == "offer_walk" && Phase == FirstDayPhase.Harbor) OfferWalk((string)plan["title"], (string)plan["description"]);
                 else if (tool == "announce_player" && Phase == FirstDayPhase.MeetIslanders && !owner.firstDay.announced) StartCoroutine(Announce((string)plan["speech"]));
                 else if (tool == "show_fireworks" && Phase == FirstDayPhase.MeetIslanders && GreetedCount >= RequiredGreetings) { SetPhase(FirstDayPhase.Fireworks); StartCoroutine(Fireworks()); }

@@ -52,6 +52,8 @@ namespace Seabreeze
             {
                 var actor = SevenCharacterCatalog.Find(id);
                 if (actor != null) return "和" + actor.displayName + "交谈";
+                var venuePrompt = IslandVenueDirector.PromptFor(id);
+                if (venuePrompt != null) return venuePrompt;
             }
             switch (id)
             {
@@ -78,6 +80,7 @@ namespace Seabreeze
             if (MemoryRuntimeConfig.Enabled)
             {
                 if (SevenCharacterCatalog.Find(id) != null) { session.Memory?.BeginPlayerChat(id); return; }
+                if (session.Memory?.Venues != null && session.Memory.Venues.Interact(id)) return;
                 if (id == "bench" || id == "lighthouse_bench" || id == "coffee") { session.Clock.Advance(); return; }
                 Notify("海风吹过小岛，你留意着身边的人和事。");
                 return;

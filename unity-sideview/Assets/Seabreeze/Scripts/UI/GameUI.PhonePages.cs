@@ -28,25 +28,84 @@ namespace Seabreeze
             if(y==0)y=PhoneEmpty(root,phoneRoute.Filter=="unread"?"来信都读过了":"还没有来信",phoneRoute.Filter=="unread"?"有新的消息时，角标会提醒你。":"先沿着街走走。收到的通知，会好好留在这里。");
             EndPhoneList(y);
         }
+        string phoneDraft = "";
+        string phoneDraftThread = "";
+        async void SendPhoneReply(string actorId)
+        {
+            if (string.IsNullOrEmpty(actorId) || phoneData == null || phoneData.IsSendingChat(actorId)) return;
+            string text = (phoneDraft ?? "").Trim();
+            if (string.IsNullOrEmpty(text)) return;
+            phoneDraft = "";
+            RememberPhoneScroll();
+            RenderPhonePage();
+            var result = await phoneData.SendMessageAsync(actorId, text);
+            if (this == null || !IsPhonePage(overlayMode)) return;
+            if (result.Status != PhoneChatStatus.Delivered)
+            {
+                phoneDraft = text;
+                ShowToast(result.Status == PhoneChatStatus.NotMet ? "见面认识以后，就能在手机上联系对方。"
+                    : result.Status == PhoneChatStatus.TimedOut ? "信号有些慢，稍后再试一次吧。"
+                    : "这条消息暂时没发出去，稍后再试吧。");
+            }
+            if (phonePage != null && phoneRoute != null) { RememberPhoneScroll(); RenderPhonePage(); }
+        }
         void BuildPhoneThread()
         {
             phoneData.MarkThreadRead(phoneRoute.Id);
+            if (phoneDraftThread != phoneRoute.Id) { phoneDraftThread = phoneRoute.Id; phoneDraft = ""; }
+            string actorId = phoneRoute.Id != null && phoneRoute.Id.StartsWith("actor_", StringComparison.Ordinal)
+                ? phoneRoute.Id.Substring("actor_".Length) : null;
+            bool canChat = !string.IsNullOrEmpty(actorId) && phoneData.CanMessage(actorId);
             var root=PhoneList(110);float y=0;
             var messages=phoneData.Messages.Where(m=>m.ThreadId==phoneRoute.Id).ToList();
-            if(messages.Count==0){EndPhoneList(PhoneEmpty(root,"这封信暂时不在这里","返回消息页，看看其他来信。"));return;}
+            if(messages.Count==0&&!canChat){EndPhoneList(PhoneEmpty(root,"这封信暂时不在这里","返回消息页，看看其他来信。"));return;}
+            if(messages.Count==0&&canChat)
+            {
+                y=PhoneParagraph(root,y,"和 "+PersonName(actorId)+" 的手机私聊",18,PhoneWhite)+8;
+                y=PhoneParagraph(root,y,"不在身边的时候，也可以发条消息问问对方在哪、在忙什么。",14,PhoneMuted)+18;
+            }
             foreach(var message in messages)
             {
-                y=PhoneParagraph(root,y,message.DateLabel,12,PhoneMuted);y+=12;
-                y=PhoneParagraph(root,y,message.Title,20);y+=12;
+                bool mine = message.Id != null && message.Id.StartsWith("chat_sent_", StringComparison.Ordinal);
+                y=PhoneParagraph(root,y,message.DateLabel,12,PhoneMuted);y+=8;
+                y=PhoneParagraph(root,y,message.Title,18,mine?PhoneLilac:PhoneWhite);y+=10;
                 // Measure first, then size the soft letter surface. No rich-text interpretation.
-                var letter=PhoneSurface("Letter",root,0,y,336,60,new Color(.59f,.56f,.72f,.20f),20);
-                float height=PhoneParagraph(letter.transform,18,message.Text,17,PhoneWhite,18,300)+12;
-                letter.rectTransform.sizeDelta=new Vector2(336,height);y+=height+20;
+                var letter=PhoneSurface("Letter",root,0,y,336,60,mine?new Color(.42f,.52f,.72f,.24f):new Color(.59f,.56f,.72f,.20f),20);
+                float height=PhoneParagraph(letter.transform,16,message.Text,16,PhoneWhite,18,300)+12;
+                letter.rectTransform.sizeDelta=new Vector2(336,height);y+=height+18;
                 if(!string.IsNullOrEmpty(message.TaskId))
                 {var task=phoneData.Tasks.FirstOrDefault(t=>t.Id==message.TaskId);if(task!=null)y=PhoneTaskLink(root,y,task);}
             }
-            y=PhonePersonLink(root,y,messages.Last().SenderId);
-            y=PhoneParagraph(root,y+8,"有话想说，见面的时候慢慢聊。",14,PhoneMuted);EndPhoneList(y);
+            string targetPerson = !string.IsNullOrEmpty(actorId) ? actorId : messages.LastOrDefault()?.SenderId;
+            if(canChat)
+            {
+                bool sending = phoneData.IsSendingChat(actorId);
+                var composer = PhoneSurface("Phone reply composer", root, 0, y, 336, 52, new Color(.10f, .16f, .26f, .72f), 22);
+                composer.raycastTarget = true;
+                var field = composer.gameObject.AddComponent<TMP_InputField>();
+                field.characterLimit = 200;
+                field.lineType = TMP_InputField.LineType.SingleLine;
+                var area = Stretch("Reply text area", composer.transform, new Vector2(16, 10), new Vector2(-84, -10));
+                area.gameObject.AddComponent<RectMask2D>();
+                var entered = Label("Reply text", area, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero, "", 16, PhoneWhite, TextAlignmentOptions.MidlineLeft);
+                entered.rectTransform.anchorMin = Vector2.zero; entered.rectTransform.anchorMax = Vector2.one;
+                entered.rectTransform.offsetMin = Vector2.zero; entered.rectTransform.offsetMax = Vector2.zero;
+                entered.textWrappingMode = TextWrappingModes.NoWrap; entered.richText = false;
+                var placeholder = Label("Reply placeholder", area, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero,
+                    sending ? "正在等待对方回信…" : "发消息给 " + PersonName(actorId) + "…", 15, PhoneMuted, TextAlignmentOptions.MidlineLeft);
+                placeholder.rectTransform.anchorMin = Vector2.zero; placeholder.rectTransform.anchorMax = Vector2.one;
+                placeholder.rectTransform.offsetMin = Vector2.zero; placeholder.rectTransform.offsetMax = Vector2.zero;
+                placeholder.richText = false;
+                field.textViewport = area; field.textComponent = entered; field.placeholder = placeholder;
+                field.richText = false; field.text = phoneDraft; field.interactable = !sending;
+                field.onValueChanged.AddListener(v => phoneDraft = v);
+                field.onSubmit.AddListener(_ => SendPhoneReply(actorId));
+                var sendBtn = PhoneButton(composer.transform, "Send phone reply", 258, 7, 70, 38, sending ? "…" : "发送", () => SendPhoneReply(actorId), 14, true);
+                sendBtn.interactable = !sending;
+                y += 66;
+            }
+            if(!string.IsNullOrEmpty(targetPerson))y=PhonePersonLink(root,y,targetPerson);
+            y=PhoneParagraph(root,y+8,canChat?"支持随时手机联系；当面交谈还能结伴同行。":"有话想说，见面的时候慢慢聊。",13,PhoneMuted);EndPhoneList(y);
         }
         void BuildPhoneTasks()
         {
@@ -262,6 +321,11 @@ namespace Seabreeze
             PhoneText(root,90,6,240,38,person.Name,28,PhoneWhite);
             float y=PhoneParagraph(root,53,person.Occupation,14,PhoneMuted,90,238);
             y=Mathf.Max(112,y+24);
+            if(phoneData.CanMessage(person.Id))
+            {
+                PhoneButton(root,"Message person "+person.Id,0,y,336,42,"发手机消息给 "+person.Name,()=>PhoneNavigate("thread","actor_"+person.Id),15,true);
+                y+=56;
+            }
             string[] tabs={"about","together"};string[] titles={"关于 TA","一起经历"};
             for(int i=0;i<2;i++)
             {

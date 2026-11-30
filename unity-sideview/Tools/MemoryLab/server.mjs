@@ -1,5 +1,6 @@
 import { SpeechService, SpeechError } from "./lib/speech.mjs";
 import {FirstDayAgent} from './lib/first-day.mjs';
+import {DailyLifeAgent} from './lib/daily-life.mjs';
 import {dayConversation} from "./lib/daytime.mjs";
 import {localSongSubmit,DaySongDispatch} from "./lib/day-song-dispatch.mjs";
 import http from "node:http";
@@ -87,9 +88,10 @@ export function createServer({
   let configurationRevision = 1;
   const engine = new Engine(store, catalog, provider, { decide }),
     firstDay = new FirstDayAgent(engine, provider, catalog),
+    dailyLife = new DailyLifeAgent(engine, provider, catalog),
     token = randomBytes(24).toString("hex");
   const daySongs=songSubmit ? new DaySongDispatch(songSubmit) : null;
-  const liveRoom=new LiveRoom(engine), lab=createLab(engine), utterance=createUtteranceHandler(engine,firstDay);
+  const liveRoom=new LiveRoom(engine), lab=createLab(engine), utterance=createUtteranceHandler(engine,firstDay,dailyLife);
   let background = false;
   const status = () => ({
     ok: true,
@@ -152,9 +154,11 @@ export function createServer({
   const referenceCheckpoint=(world,cp)=>{
     const ref=store.freezeCheckpoint(cp);
     return {version:3,ref,worldId:world,contentRevision:cp.contentRevision,
-      broadcast:{...cp.broadcast,entries:[]},world:{day:cp.world.day,period:cp.world.period,hour:cp.world.hour,actors:Object.fromEntries(Object.entries(cp.world.actors).map(([id,a])=>[id,{runtime_input_seq:a.runtime_input_seq||0}]))},
+      daily:cp.world.daily||null,
+      broadcast:{...cp.broadcast,entries:[]},
+      world:{epoch:cp.world.epoch,day:cp.world.day,period:cp.world.period,hour:cp.world.hour,daily:cp.world.daily||null,actors:Object.fromEntries(Object.entries(cp.world.actors).map(([id,a])=>[id,{runtime_input_seq:a.runtime_input_seq||0,scene:a.scene}]))},
       tasks:{state:cp.tasks.state,collaboration:cp.tasks.collaboration,definitions:cp.tasks.definitions},
-      records:{action:cp.records.action.filter(a=>a.status==="pending"),event:cp.records.event.filter(e=>e.id.startsWith("story_"+world+"_")).map(e=>({id:e.id}))}};
+      records:{action:cp.records.action.filter(a=>a.status==="pending"),event:cp.records.event.filter(e=>e.id.startsWith("story_"+world+"_")||e.visible?.includes("player")).map(e=>({id:e.id,epoch:e.epoch,seq:e.seq??0,hour:e.hour??0,kind:e.kind||"fact",speaker:e.speaker||"engine",recipient:e.recipient||"",channel:e.channel||"",location:e.location||"",text:e.text||"",visible:e.visible||[]}))}};
   };
   const gameResponse = (world, extra = {}, portable = false) => {
     const w = engine.world(world);
@@ -373,6 +377,7 @@ export function createServer({
           w.hour = target;
           engine.save(w);
           if(p.details?.firstDay)firstDay.update(world,p.details.firstDay);
+          dailyLife.applySchedulePositions(world);
           if(daySongs){
             // A checkpoint can be rolled back, or reopened after an offline evening.
             daySongs.resetWorld(w.worldId);
@@ -490,6 +495,7 @@ export function createServer({
             }
             let committedExpression = null;
             store.transaction(() => {
+              const prevDay = w.day, prevPeriod = w.period;
               const when = logicalHour(event.day, event.period),
                 now = logicalHour(p.day, p.period);
               if (when > now + 0.001 || now < w.hour - 0.001)
@@ -509,6 +515,7 @@ export function createServer({
                   seq: event.seq,
                   hour: when,
                 });
+                dailyLife.onClockSync(world, prevDay, prevPeriod);
               } else if (event.kind === "live_memory") {
                 if(event.channel!=="livestream" || !["player","z","engine"].includes(event.speakerId) ||
                    typeof event.text!=="string" || !event.text.length || event.text.length>360)
@@ -745,6 +752,12 @@ export function createServer({
               p.details || {},
             );
             result = gameResponse(world);
+          } else if (url.pathname === "/api/game/daily/pulse") {
+            result = gameResponse(world, await dailyLife.pulse(world, p.runId, p.requestId, { metActors: p.metActors, force: p.force === true }));
+          } else if (url.pathname === "/api/game/daily/approach-consumed") {
+            result = gameResponse(world, dailyLife.consumeApproach(world, p.actorId, p.day, p.period));
+          } else if (url.pathname === "/api/game/phone/reply") {
+            result = gameResponse(world, await dailyLife.phoneReply(p));
           } else if (url.pathname === "/api/game/state")
             result = gameResponse(world, { state: engine.snapshot(world) });
           else throw new TurnError("接口不存在");
@@ -872,7 +885,7 @@ export function createServer({
     for (const w of store.experiments().filter((w) => w.worldId))
       engine.runtime.cancel(w.worldId);
   });
-  return { server, engine, store, catalog, provider, token, status };
+  return { server, engine, store, catalog, provider, dailyLife, token, status };
 }
 if (import.meta.url === pathToFileURL(resolve(process.argv[1] || "")).href) {
   const flag = (name) => {

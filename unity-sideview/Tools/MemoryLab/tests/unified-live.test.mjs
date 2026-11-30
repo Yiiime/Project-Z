@@ -73,11 +73,11 @@ test('compact communication schema carries the same conditional requirement as c
  const validate=e.policy.ajv.compile(e.policy.modelContract(c));assert.equal(validate(compact),false);assert(validate.errors.some(e=>e.keyword==='required'&&e.params.missingProperty==='communication'));
 });
 test('unified host contract preserves bounded virtual audience without publishing imagined speech',t=>{
- const {e,live}=setup(t),b=live.open({worldId:'live_world',runId:'run1'}),c=live.prepare({...b,actorId:'z'});
- const turn={dialogue:'晚上好。',action:{action:'speak',mood:'warm',handledIds:[],wakeAfterMs:2000,virtualAudience:[{name:'海风',text:'晚上好呀'},{name:'月光',text:'来听你聊天'}]},info:info(c.context)};
+ const {e,live}=setup(t),b=live.open({worldId:'live_world',runId:'run1'}),c=live.prepare({...b,actorId:'z',arrivalStage:'warmup'});
+ const turn={dialogue:'晚上好。',action:{action:'speak',actorId:'z',delivery:'温和问候。',expression:'neutral',mood:'warm',handledIds:[],wakeAfterMs:2000,virtualAudience:[{name:'海风',text:'晚上好呀'},{name:'月光',text:'来听你聊天'}]},info:info(c.context)};
  assert(live.propose({...b,contextId:c.contextId,turn}).proposalId);
  assert(!e.records(e.world('live_world'),'event').some(ev=>ev.text===turn.dialogue));
- const next=live.prepare({...b,actorId:'z'});turn.action.virtualAudience[0].text='长'.repeat(37);
+ const next=live.prepare({...b,actorId:'z',arrivalStage:'warmup'});turn.action.virtualAudience[0].text='长'.repeat(37);
  assert.throws(()=>live.propose({...b,contextId:next.contextId,turn}));
 });
 

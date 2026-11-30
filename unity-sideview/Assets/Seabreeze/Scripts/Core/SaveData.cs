@@ -37,7 +37,7 @@ namespace Seabreeze
             version = 1;
             day = Math.Max(1, day);
             playerName = PlayerIdentity.Normalize(playerName);
-            if (restActionDay != day) { restActionDay = day; restActions = Math.Max(0, Math.Min(3, period)); }
+            if (restActionDay != day) { restActionDay = day; restActions = period >= 3 ? 4 : Math.Max(0, Math.Min(3, period)); }
             restActions = Math.Max(0, Math.Min(4, restActions));
             period = Math.Max(0, Math.Min(3, period));
             if (flags == null) flags = new List<string>();

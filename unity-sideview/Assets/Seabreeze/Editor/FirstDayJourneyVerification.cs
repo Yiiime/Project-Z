@@ -59,8 +59,8 @@ namespace Seabreeze.Editor
             try {
                 game.Initialize(true);game.State=new SaveData{day=3,restActionDay=3,place="Square",firstDay=new FirstDayState{phase=FirstDayPhase.Complete}};
                 for(int cycle=0;cycle<2;cycle++){
-                    int day=game.State.day;for(int i=0;i<4;i++)game.Clock.Advance();
-                    if(!game.Clock.LiveReady)throw new Exception("Daily live did not unlock after four rests");
+                    int day=game.State.day;for(int i=0;i<3;i++)game.Clock.Advance();
+                    if(!game.Clock.LiveReady)throw new Exception("Daily live did not unlock on Night");
                     string receipt=Guid.NewGuid().ToString();
                     if(!game.Clock.CompleteLiveSession(receipt)||game.State.day!=day||!game.Clock.PendingNightRest||game.Clock.LiveReady)throw new Exception("Live must unlock sleep without advancing day");
                     if(game.Clock.CompleteLiveSession(receipt))throw new Exception("Duplicate live completion accepted");

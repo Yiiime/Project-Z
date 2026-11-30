@@ -58,12 +58,25 @@ namespace Seabreeze
         { Status = status; Reply = reply; Persisted = persisted; }
     }
 
+    public sealed class MemoryPhoneChatTransport : IPhoneChatTransport
+    {
+        readonly GameSession session;
+        public MemoryPhoneChatTransport(GameSession owner) { session = owner; }
+        public Task<PhoneChatReply> ReplyAsync(PhoneChatRequest request, CancellationToken cancellation)
+        {
+            if (session?.Memory?.Client == null) throw new InvalidOperationException("记忆服务尚未连接");
+            var met = session.Memory.Daily != null ? session.Memory.Daily.GatherMetActors() : Array.Empty<string>();
+            return session.Memory.Client.SendPhoneChatAsync(request, met, cancellation);
+        }
+    }
+
     public sealed partial class PhoneDataService
     {
         IPhoneChatTransport chatTransport;
         readonly Dictionary<string, CancellationTokenSource> pendingChats = new Dictionary<string, CancellationTokenSource>();
         int chatGeneration;
         public bool ChatConfigured => chatTransport != null;
+        public bool IsSendingChat(string actorId) => !string.IsNullOrEmpty(actorId) && pendingChats.ContainsKey(actorId);
 
         // Call from Unity's main thread. Registering an adapter never opens a UI or sends a message.
         public void SetChatTransport(IPhoneChatTransport transport)
@@ -159,7 +172,10 @@ namespace Seabreeze
                         message = request.Text, reply = reply.Text, day = request.Day, period = request.Period,
                         receivedUtc = DateTime.UtcNow.ToString("O")
                     });
-                    return new PhoneChatResult(PhoneChatStatus.Delivered, reply, session.Save());
+                    bool saved = session.Save();
+                    dirty = true;
+                    Refresh();
+                    return new PhoneChatResult(PhoneChatStatus.Delivered, reply, saved);
                 }
                 catch (OperationCanceledException)
                 { return new PhoneChatResult(CurrentContext() ? PhoneChatStatus.Cancelled : PhoneChatStatus.ContextChanged); }

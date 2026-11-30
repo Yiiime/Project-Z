@@ -134,7 +134,7 @@ namespace Seabreeze
         public MemoryRequest RequestBase()
         {
             var request = new MemoryRequest { worldId=session.State.memory.worldId,runId=RunId,requestId=Guid.NewGuid().ToString("N"),day=session.State.day,period=session.State.period,weather=session.State.weather, details = new JObject() };
-            if (session.FirstDay != null && (session.State.firstDay != null || session.Clock.LiveReady)) request.details["firstDay"] = session.FirstDay.Context();
+            if (session.FirstDay != null) request.details["firstDay"] = session.FirstDay.Context();
             return request;
         }
         float nextLiveSnapshot;bool liveSnapshotPending;
@@ -170,8 +170,9 @@ namespace Seabreeze
         IEnumerator Sync()
         {
             var state=session.State.memory;
-            var request=RequestBase();request.eventData=state.outbox[0];
-            yield return Send("/api/game/sync",request,40,r=>{if(session.State.memory!=state)return;Accept(r,state);LastError=r.warning??"";},e=>{LastError=e;opened=false;nextOpen=Time.unscaledTime+3;});
+            var sent=state.outbox[0];
+            var request=RequestBase();request.eventData=sent;
+            yield return Send("/api/game/sync",request,40,r=>{if(session.State.memory!=state)return;state.outbox.Remove(sent);Accept(r,state);LastError=r.warning??"";},e=>{LastError=e;opened=false;nextOpen=Time.unscaledTime+3;});
             syncing=false;
         }
         IEnumerator SyncRuntime(string actor)
@@ -191,7 +192,13 @@ namespace Seabreeze
             if(reply.runId!=RunId||session.State.memory!=state||string.IsNullOrEmpty(reply.checkpoint)||reply.seq<state.acknowledgedSeq||reply.responseRevision<acknowledgedRevision)return;
             acknowledgedRevision=reply.responseRevision;
             state.checkpoint=reply.checkpoint;state.acknowledgedSeq=Math.Max(state.acknowledgedSeq,reply.seq);state.nextSeq=Math.Max(state.nextSeq,reply.seq);
-            state.outbox.RemoveAll(e=>e.seq<=state.acknowledgedSeq);
+            if(!syncing&&state.outbox.Count>0&&state.outbox[0].seq<=state.acknowledgedSeq)
+            {
+                int reseq=state.acknowledgedSeq;
+                foreach(var pending in state.outbox)if(pending!=null)pending.seq=++reseq;
+                state.nextSeq=reseq;
+            }
+            else state.outbox.RemoveAll(e=>e.seq<=state.acknowledgedSeq);
             var actors=JObject.Parse(reply.checkpoint)["world"]?["actors"] as JObject;
             if(actors!=null)foreach(var actor in actors.Properties())
             {
@@ -263,6 +270,42 @@ namespace Seabreeze
         IEnumerator AfterSynchronized(Action<MemoryReply> completed){while(!CanGenerate)yield return null;completed(new MemoryReply{ok=true});}
         public void ConfirmTaskStep(string task,string step,string performer,Newtonsoft.Json.Linq.JObject evidence)
         {session.Memory.Append(new MemoryEvent{kind="task_receipt",taskId=task,stepId=step,performerId=performer,receiptId=Guid.NewGuid().ToString("N"),succeeded=true,participants=evidence?["participants"]?.ToObject<string[]>()??Array.Empty<string>(),voluntaryConsents=evidence?["voluntary_consents"]?.ToObject<string[]>()??Array.Empty<string>(),messageEventId=(string)evidence?["message_event_id"]});}
+        public void PostDaily(string endpoint,MemoryRequest request,Action<MemoryReply> complete,Action<string> failed=null,int timeoutSeconds=25)
+        {
+            if(!CanGenerate){failed?.Invoke("角色服务尚未同步，请稍候。");return;}
+            var state=session.State.memory;
+            StartCoroutine(Send(endpoint,request,timeoutSeconds,r=>{Accept(r,state);BackgroundError="";complete?.Invoke(r);},e=>{BackgroundError=e;failed?.Invoke(e);}));
+        }
+        public Task<PhoneChatReply> SendPhoneChatAsync(PhoneChatRequest chatRequest,string[] metActors,CancellationToken cancellation)
+        {
+            var done=new TaskCompletionSource<PhoneChatReply>();
+            StartCoroutine(SendPhoneChatRoutine(chatRequest,metActors,cancellation,done));
+            return done.Task;
+        }
+        IEnumerator SendPhoneChatRoutine(PhoneChatRequest chatRequest,string[] metActors,CancellationToken cancellation,TaskCompletionSource<PhoneChatReply> done)
+        {
+            float waitUntil=Time.unscaledTime+15f;
+            while(!CanGenerate&&!cancellation.IsCancellationRequested&&Time.unscaledTime<waitUntil)yield return null;
+            if(cancellation.IsCancellationRequested){done.TrySetCanceled(cancellation);yield break;}
+            if(!CanGenerate){done.TrySetException(new InvalidOperationException("角色服务尚未就绪"));yield break;}
+            var state=session.State.memory;
+            var request=RequestBase();
+            request.requestId=chatRequest.RequestId;
+            request.actorId=chatRequest.ActorId;
+            request.text=chatRequest.Text;
+            request.place=chatRequest.Place;
+            request.playerName=PlayerIdentity.DisplayName;
+            request.metActors=metActors??Array.Empty<string>();
+            yield return Send("/api/game/phone/reply",request,35,r=>{
+                Accept(r,state);
+                var payload=r.phoneReply;
+                string replyText=(string)payload?["text"];
+                string replyWorld=(string)payload?["worldId"]??chatRequest.WorldId;
+                string replyActor=(string)payload?["actorId"]??chatRequest.ActorId;
+                string replyReq=(string)payload?["requestId"]??chatRequest.RequestId;
+                done.TrySetResult(new PhoneChatReply(replyReq,replyWorld,replyActor,replyText));
+            },e=>done.TrySetException(new InvalidOperationException(e)));
+        }
         // Only the coordinator's private player reply path starts speech.
         public void Speak(MemoryReply line,string conversation,string actor,Func<bool> presentationReady=null)
         {
