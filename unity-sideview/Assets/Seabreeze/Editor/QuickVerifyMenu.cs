@@ -1,6 +1,7 @@
 #if UNITY_EDITOR && !SEABREEZE_DISABLE_QUICK_VERIFY
 using Seabreeze.QuickVerify;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 namespace Seabreeze.Editor
@@ -9,7 +10,27 @@ namespace Seabreeze.Editor
     {
         const string Root = "Seabreeze/Quick Verify (测试外挂)/";
 
-        [MenuItem(Root + "启用测试外挂悬浮窗 (Enable Plugin)", priority = 1)]
+        [MenuItem(Root + "★ 一键启动 Day 2 上午测试（自动切本地服务 + Play）", priority = 0)]
+        public static void OneClickLaunchDay2Local()
+        {
+            QuickVerifySettings.Enabled = true;
+            QuickVerifySettings.Expanded = true;
+            QuickVerifySettings.BootPreset = QuickVerifyBootPreset.Day2Morning;
+#if UNITY_EDITOR_OSX
+            if (!EditorApplication.isPlaying)
+                CloudGameSession.EditorPrefersLocal = true;
+#endif
+            if (!EditorApplication.isPlaying)
+            {
+                if (string.IsNullOrEmpty(EditorSceneManager.GetActiveScene().path))
+                    EditorSceneManager.OpenScene("Assets/Seabreeze/Scenes/Street.unity");
+                EditorApplication.isPlaying = true;
+                return;
+            }
+            QuickVerifyController.Instance?.JumpToDailyDay(2, TimePeriod.Morning, PlaceId.Street, true);
+        }
+
+        [MenuItem(Root + "启用测试外挂悬浮窗 (Enable Plugin)", priority = 10)]
         public static void ToggleEnabled()
         {
             QuickVerifySettings.Enabled = !QuickVerifySettings.Enabled;
@@ -23,7 +44,7 @@ namespace Seabreeze.Editor
             return true;
         }
 
-        [MenuItem(Root + "展开或收起面板 (F9)", priority = 2)]
+        [MenuItem(Root + "展开或收起面板 (Ctrl+K / F9)", priority = 11)]
         public static void ToggleDrawer()
         {
             QuickVerifySettings.Enabled = true;
@@ -35,7 +56,7 @@ namespace Seabreeze.Editor
             QuickVerifySettings.Expanded = !QuickVerifySettings.Expanded;
         }
 
-        [MenuItem(Root + "Play 启动预设：正常进标题页", priority = 20)]
+        [MenuItem(Root + "Play 启动预设：正常进标题页", priority = 30)]
         public static void SetBootNone() => QuickVerifySettings.BootPreset = QuickVerifyBootPreset.None;
 
         [MenuItem(Root + "Play 启动预设：正常进标题页", true)]
@@ -45,7 +66,7 @@ namespace Seabreeze.Editor
             return true;
         }
 
-        [MenuItem(Root + "Play 启动预设：自动直达 Day 2 上午（跳过首日）", priority = 21)]
+        [MenuItem(Root + "Play 启动预设：自动直达 Day 2 上午（跳过首日）", priority = 31)]
         public static void SetBootDay2Morning()
         {
             QuickVerifySettings.Enabled = true;
@@ -60,7 +81,7 @@ namespace Seabreeze.Editor
             return true;
         }
 
-        [MenuItem(Root + "Play 启动预设：自动直达 Day 2 夜晚（测直播+跨天）", priority = 22)]
+        [MenuItem(Root + "Play 启动预设：自动直达 Day 2 夜晚（测直播+跨天）", priority = 32)]
         public static void SetBootDay2Night()
         {
             QuickVerifySettings.Enabled = true;
@@ -73,19 +94,6 @@ namespace Seabreeze.Editor
         {
             Menu.SetChecked(Root + "Play 启动预设：自动直达 Day 2 夜晚（测直播+跨天）", QuickVerifySettings.BootPreset == QuickVerifyBootPreset.Day2NightLive);
             return true;
-        }
-
-        [MenuItem(Root + "运行中立即直达 Day 2 上午", priority = 40)]
-        public static void ImmediateJumpDay2()
-        {
-            if (!EditorApplication.isPlaying || QuickVerifyController.Instance == null)
-            {
-                QuickVerifySettings.Enabled = true;
-                QuickVerifySettings.BootPreset = QuickVerifyBootPreset.Day2Morning;
-                EditorApplication.isPlaying = true;
-                return;
-            }
-            QuickVerifyController.Instance.JumpToDailyDay(2, TimePeriod.Morning, PlaceId.Street, true);
         }
     }
 }

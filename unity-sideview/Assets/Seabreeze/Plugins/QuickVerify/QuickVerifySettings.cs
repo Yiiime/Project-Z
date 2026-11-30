@@ -24,6 +24,12 @@ namespace Seabreeze.QuickVerify
 
         public static event Action Changed;
 
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics()
+        {
+            Changed = null;
+        }
+
         public static bool IsBlockedByCommandLine
         {
             get

@@ -26,7 +26,13 @@ namespace Seabreeze.QuickVerify
         float speedMultiplier = 1f;
         public bool IsBusy => busy;
         public float SpeedMultiplier => speedMultiplier;
-        public string LastActionStatus { get; private set; } = "就绪 · 按 F9 展开或收起";
+        public string LastActionStatus { get; private set; } = "就绪 · 点击右上角胶囊或按 Ctrl+K / F9 展开收起";
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics()
+        {
+            Instance = null;
+        }
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.AfterSceneLoad)]
         static void AutoMount()

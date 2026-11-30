@@ -5,6 +5,7 @@ using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 
 namespace Seabreeze.QuickVerify
@@ -14,13 +15,14 @@ namespace Seabreeze.QuickVerify
     {
         static readonly Vector2 TL = new Vector2(0f, 1f);
         static readonly Vector2 TR = new Vector2(1f, 1f);
-        static readonly Color GlassBg = new Color(0.055f, 0.095f, 0.165f, 0.94f);
-        static readonly Color CardBg = new Color(0.11f, 0.17f, 0.27f, 0.85f);
-        static readonly Color BtnBg = new Color(0.18f, 0.27f, 0.40f, 0.92f);
+        static readonly Color GlassBg = new Color(0.055f, 0.095f, 0.165f, 0.95f);
+        static readonly Color CardBg = new Color(0.11f, 0.17f, 0.27f, 0.88f);
+        static readonly Color BtnBg = new Color(0.18f, 0.27f, 0.40f, 0.94f);
         static readonly Color AccentBg = new Color(0.36f, 0.31f, 0.56f, 0.96f);
-        static readonly Color HighlightBg = new Color(0.22f, 0.46f, 0.44f, 0.96f);
-        static readonly Color TextMain = new Color(0.95f, 0.96f, 0.99f, 1f);
-        static readonly Color TextDim = new Color(0.68f, 0.76f, 0.86f, 1f);
+        static readonly Color HighlightBg = new Color(0.18f, 0.47f, 0.43f, 0.98f);
+        static readonly Color WarnBg = new Color(0.52f, 0.34f, 0.16f, 0.95f);
+        static readonly Color TextMain = new Color(0.96f, 0.97f, 1f, 1f);
+        static readonly Color TextDim = new Color(0.70f, 0.78f, 0.88f, 1f);
 
         Canvas rootCanvas;
         RectTransform canvasRect, pillRoot, panelRoot, bodyContent;
@@ -55,6 +57,7 @@ namespace Seabreeze.QuickVerify
 
         void Start()
         {
+            EnsureEventSystem();
             BuildCanvas();
             QuickVerifySettings.Changed += SyncVisibility;
             SyncVisibility();
@@ -65,6 +68,15 @@ namespace Seabreeze.QuickVerify
             QuickVerifySettings.Changed -= SyncVisibility;
         }
 
+        void EnsureEventSystem()
+        {
+            if (EventSystem.current == null)
+            {
+                var es = new GameObject("QuickVerify EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+                es.transform.SetParent(transform, false);
+            }
+        }
+
         void Update()
         {
             if (!initialized) return;
@@ -72,9 +84,14 @@ namespace Seabreeze.QuickVerify
             if (rootCanvas.enabled != enabled) rootCanvas.enabled = enabled;
             if (!enabled) return;
 
-            if (Keyboard.current != null && !IsTypingInInputField())
+            var kb = Keyboard.current;
+            if (kb != null)
             {
-                if (Keyboard.current.f9Key.wasPressedThisFrame || Keyboard.current.backquoteKey.wasPressedThisFrame)
+                // Ctrl+K works reliably on MacBooks even with Chinese IME active and without Fn key!
+                bool ctrlOrCmd = kb.leftCtrlKey.isPressed || kb.rightCtrlKey.isPressed;
+                bool ctrlK = ctrlOrCmd && kb.kKey.wasPressedThisFrame;
+                bool f9OrGrave = !IsTypingInInputField() && (kb.f9Key.wasPressedThisFrame || kb.backquoteKey.wasPressedThisFrame);
+                if (ctrlK || f9OrGrave)
                     ToggleExpanded();
             }
 
@@ -134,24 +151,27 @@ namespace Seabreeze.QuickVerify
             scaler.matchWidthOrHeight = 0.5f;
             canvasRect = (RectTransform)go.transform;
 
-            // Top-right compact pill
-            pillRoot = MakeBox("QuickVerify Pill", canvasRect, TR, TR, new Vector2(-18f, -16f), new Vector2(216f, 38f), AccentBg);
+            // Top-right high-contrast clickable pill (uses only CJK + standard ASCII/symbols in SeabreezeChinese)
+            pillRoot = MakeBox("QuickVerify Pill", canvasRect, TR, TR, new Vector2(-20f, -16f), new Vector2(268f, 42f), HighlightBg);
+            var pillOutline = pillRoot.gameObject.AddComponent<Outline>();
+            pillOutline.effectColor = new Color(0.85f, 0.96f, 0.94f, 0.55f);
+            pillOutline.effectDistance = new Vector2(1.2f, -1.2f);
             var pillBtn = pillRoot.gameObject.AddComponent<Button>();
             pillBtn.targetGraphic = pillRoot.GetComponent<Image>();
             pillBtn.navigation = new Navigation { mode = Navigation.Mode.None };
             pillBtn.onClick.AddListener(ToggleExpanded);
-            pillLabel = MakeText("Pill text", pillRoot, TL, TL, Vector2.zero, new Vector2(216f, 38f), "⚡ 测试外挂 [F9]", 16f, TextMain, TextAlignmentOptions.Center);
+            pillLabel = MakeText("Pill text", pillRoot, TL, TL, Vector2.zero, new Vector2(268f, 42f), "★ 测试跳关 [Ctrl+K]", 16f, TextMain, TextAlignmentOptions.Center);
 
             // Main expandable drawer
-            panelRoot = MakeBox("QuickVerify Drawer", canvasRect, TR, TR, new Vector2(-18f, -62f), new Vector2(540f, 700f), GlassBg);
+            panelRoot = MakeBox("QuickVerify Drawer", canvasRect, TR, TR, new Vector2(-20f, -66f), new Vector2(540f, 706f), GlassBg);
             var outline = panelRoot.gameObject.AddComponent<Outline>();
-            outline.effectColor = new Color(0.75f, 0.82f, 0.98f, 0.28f);
-            outline.effectDistance = new Vector2(1f, -1f);
+            outline.effectColor = new Color(0.75f, 0.82f, 0.98f, 0.32f);
+            outline.effectDistance = new Vector2(1.2f, -1.2f);
 
             // Header
-            MakeText("Title", panelRoot, TL, TL, new Vector2(18f, -14f), new Vector2(360f, 28f), "⚡ QuickVerify 快速校验外挂", 20f, TextMain);
-            MakeBtn("Collapse", panelRoot, new Vector2(452f, -12f), new Vector2(72f, 30f), "收起", () => SetExpanded(false), 14f, BtnBg);
-            headerStateText = MakeText("Telemetry", panelRoot, TL, TL, new Vector2(18f, -46f), new Vector2(504f, 44f), "", 14f, TextDim);
+            MakeText("Title", panelRoot, TL, TL, new Vector2(18f, -14f), new Vector2(390f, 28f), "★ QuickVerify 快速跳关测试外挂", 20f, TextMain);
+            MakeBtn("Collapse", panelRoot, new Vector2(452f, -12f), new Vector2(72f, 30f), "收起 ×", () => SetExpanded(false), 14f, BtnBg);
+            headerStateText = MakeText("Telemetry", panelRoot, TL, TL, new Vector2(18f, -46f), new Vector2(504f, 46f), "", 13.5f, TextDim);
 
             // Tabs
             string[] tabs = { "剧情 / 跳天", "找人 / 瞬移", "AI 校验 & 加速", "插拔设置" };
@@ -159,7 +179,7 @@ namespace Seabreeze.QuickVerify
             for (int i = 0; i < tabs.Length; i++)
             {
                 int idx = i;
-                MakeBtn("Tab " + i, panelRoot, new Vector2(18f + i * (tabW + 6f), -96f), new Vector2(tabW, 34f), tabs[i], () =>
+                MakeBtn("Tab " + i, panelRoot, new Vector2(18f + i * (tabW + 6f), -98f), new Vector2(tabW, 34f), tabs[i], () =>
                 {
                     activeTab = idx;
                     RebuildTabContent();
@@ -167,7 +187,7 @@ namespace Seabreeze.QuickVerify
             }
 
             // Scrollable body
-            var scrollBox = MakeBox("Body viewport", panelRoot, TL, TL, new Vector2(18f, -140f), new Vector2(504f, 504f), new Color(1f, 1f, 1f, 0.02f));
+            var scrollBox = MakeBox("Body viewport", panelRoot, TL, TL, new Vector2(18f, -142f), new Vector2(504f, 506f), new Color(1f, 1f, 1f, 0.02f));
             scrollBox.gameObject.AddComponent<RectMask2D>();
             var scroll = scrollBox.gameObject.AddComponent<ScrollRect>();
             scroll.horizontal = false;
@@ -175,11 +195,11 @@ namespace Seabreeze.QuickVerify
             scroll.movementType = ScrollRect.MovementType.Clamped;
             scroll.scrollSensitivity = 32f;
             scroll.viewport = scrollBox;
-            bodyContent = MakeRect("Body content", scrollBox, TL, TL, Vector2.zero, new Vector2(504f, 504f));
+            bodyContent = MakeRect("Body content", scrollBox, TL, TL, Vector2.zero, new Vector2(504f, 506f));
             scroll.content = bodyContent;
 
             // Footer status bar
-            footerStatusText = MakeText("Footer", panelRoot, TL, TL, new Vector2(18f, -654f), new Vector2(504f, 36f), "", 13f, new Color(0.95f, 0.87f, 0.65f));
+            footerStatusText = MakeText("Footer", panelRoot, TL, TL, new Vector2(18f, -658f), new Vector2(504f, 36f), "", 13f, new Color(0.95f, 0.87f, 0.65f));
 
             initialized = true;
             panelRoot.gameObject.SetActive(QuickVerifySettings.Expanded);
@@ -193,22 +213,23 @@ namespace Seabreeze.QuickVerify
             var ctrl = QuickVerifyController.Instance;
             if (s == null || !s.IsReady)
             {
-                pillLabel.text = "⚡ 测试外挂 [F9]";
+                pillLabel.text = "★ 测试跳关 [Ctrl+K]";
                 headerStateText.text = "等待游戏初始化…";
                 return;
             }
             string where = s.IsAtTitle ? "标题页" : $"{GameUI.PlaceName(s.CurrentPlace)} ({s.CurrentPlace})";
-            string dayInfo = s.IsAtTitle ? "未入场" : $"D{s.Clock.Day} · {GameClock.PeriodName(s.Clock.Period)}";
-            string speedInfo = ctrl != null && ctrl.SpeedMultiplier > 1.01f ? $" · {ctrl.SpeedMultiplier:0.#}x" : "";
-            pillLabel.text = $"⚡ {dayInfo}{speedInfo} [F9]";
+            string dayInfo = s.IsAtTitle ? "标题页" : $"D{s.Clock.Day}·{GameClock.PeriodName(s.Clock.Period)}";
+            string speedInfo = ctrl != null && ctrl.SpeedMultiplier > 1.01f ? $" {ctrl.SpeedMultiplier:0.#}x" : "";
+            pillLabel.text = $"★ 测试外挂 · {dayInfo}{speedInfo} [Ctrl+K]";
 
             if (!panelRoot.gameObject.activeSelf) return;
             string phase = s.State?.firstDay != null ? s.State.firstDay.phase.ToString() : "Legacy";
+            string connMode = CloudGameSession.Enabled ? "团队云端(线上)" : "本地服务(推荐)";
             string memStatus = s.Memory?.Client != null ? $"{s.Memory.Client.Status} (seq:{s.State?.memory?.acknowledgedSeq ?? 0})" : "未挂载";
             string actorsHere = s.Memory?.Spawner != null && s.Memory.Spawner.Actors.Count > 0
                 ? string.Join("、", s.Memory.Spawner.Actors.Where(a => a != null && a.IsPresent).Select(a => SevenCharacterCatalog.Name(a.npcId)))
                 : "无";
-            headerStateText.text = $"状态：{dayInfo} | 场景：{where} | 首日阶段：{phase}\n服务：{memStatus} | 当前同屏：{actorsHere}";
+            headerStateText.text = $"状态：{dayInfo} | 场景：{where} | 阶段：{phase}\n连接：{connMode} · {memStatus} | 同屏：{actorsHere}";
             footerStatusText.text = ctrl != null ? ctrl.LastActionStatus : "";
         }
 
@@ -218,7 +239,6 @@ namespace Seabreeze.QuickVerify
             for (int i = bodyContent.childCount - 1; i >= 0; i--)
                 Destroy(bodyContent.GetChild(i).gameObject);
 
-            // Highlight active tab button
             for (int i = 0; i < 4; i++)
             {
                 var tabTr = panelRoot.Find("Tab " + i);
@@ -226,21 +246,29 @@ namespace Seabreeze.QuickVerify
             }
 
             float y = 6f;
+            if (CloudGameSession.Enabled)
+            {
+                var warn = MakeBox("Cloud Warning", bodyContent, TL, TL, new Vector2(8f, -y), new Vector2(488f, 44f), WarnBg);
+                MakeText("Warn text", warn, TL, TL, new Vector2(12f, -5f), new Vector2(464f, 36f),
+                    "提示：当前连接的是线上旧版云端，测本分支新接口请在顶部菜单切换「本地开发」后重按 Play。", 12.5f, TextMain);
+                y += 52f;
+            }
+
             if (activeTab == 0) y = BuildStoryAndDayTab(y);
             else if (activeTab == 1) y = BuildTeleportTab(y);
             else if (activeTab == 2) y = BuildAiToolsTab(y);
             else y = BuildSettingsTab(y);
 
-            bodyContent.sizeDelta = new Vector2(504f, Mathf.Max(504f, y + 14f));
+            bodyContent.sizeDelta = new Vector2(504f, Mathf.Max(506f, y + 14f));
         }
 
         float BuildStoryAndDayTab(float y)
         {
             var ctrl = QuickVerifyController.Instance;
-            y = SectionHeader(y, "一键跳过首日 → 直入日常循环（标题页/视频中均可直接点）");
+            y = SectionHeader(y, "一键跳过首日 → 直入日常循环（标题页 / 视频过场中均可直接点）");
             MakeBtn("Hero Day2", bodyContent, new Vector2(8f, -y), new Vector2(488f, 46f),
-                "🚀 一键直达 Day 2 上午 · 公共街（已完成首日相识 & 解锁全员手机）",
-                () => ctrl?.JumpToDailyDay(2, TimePeriod.Morning, PlaceId.Street, true), 16f, HighlightBg);
+                "★ 一键直达 Day 2 上午 · 公共街（完成首日相识 & 解锁全员手机）",
+                () => ctrl?.JumpToDailyDay(2, TimePeriod.Morning, PlaceId.Street, true), 15.5f, HighlightBg);
             y += 54f;
 
             float w4 = (488f - 18f) / 4f;
@@ -272,15 +300,15 @@ namespace Seabreeze.QuickVerify
                     () => { selectedPeriod = p; RebuildTabContent(); }, 14f, selectedPeriod == p ? AccentBg : BtnBg);
             }
 
-            MakeBtn("Apply Keep", card, new Vector2(12f, -98f), new Vector2(236f, 36f), "⏩ 快进至此（顺向保留记忆）",
+            MakeBtn("Apply Keep", card, new Vector2(12f, -98f), new Vector2(236f, 36f), "→ 快进至此（顺向保留记忆）",
                 () => ctrl?.JumpToDailyDay(selectedDay, selectedPeriod, null, false), 14f, HighlightBg);
-            MakeBtn("Apply Fresh", card, new Vector2(256f, -98f), new Vector2(220f, 36f), "🔄 全新时间线跳至此日",
+            MakeBtn("Apply Fresh", card, new Vector2(256f, -98f), new Vector2(220f, 36f), "新建时间线跳至此日",
                 () => ctrl?.JumpToDailyDay(selectedDay, selectedPeriod, PlaceId.Street, true), 14f, BtnBg);
             y += 158f;
 
             y = SectionHeader(y, "当前单步推进 & 过场跳过");
             float w2 = (488f - 8f) / 2f;
-            MakeBtn("Step Period", bodyContent, new Vector2(8f, -y), new Vector2(w2, 36f), "⏱ 推进 +1 个时段",
+            MakeBtn("Step Period", bodyContent, new Vector2(8f, -y), new Vector2(w2, 36f), "推进 +1 个时段",
                 () =>
                 {
                     var gs = GameSession.Instance;
@@ -288,17 +316,17 @@ namespace Seabreeze.QuickVerify
                     if (gs.Clock.Period < TimePeriod.Night) ctrl?.JumpToDailyDay(gs.State.day, gs.Clock.Period + 1, null, false);
                     else ctrl?.CompleteBroadcastAndSleepToNextMorning();
                 }, 14f, BtnBg);
-            MakeBtn("Step Next Morning", bodyContent, new Vector2(8f + w2 + 8f, -y), new Vector2(w2, 36f), "🌅 结算跨夜 → 次日早晨(保记忆)",
+            MakeBtn("Step Next Morning", bodyContent, new Vector2(8f + w2 + 8f, -y), new Vector2(w2, 36f), "结算跨夜 → 次日早晨(保记忆)",
                 () => ctrl?.CompleteBroadcastAndSleepToNextMorning(), 14f, BtnBg);
             y += 44f;
 
-            MakeBtn("Step Night", bodyContent, new Vector2(8f, -y), new Vector2(w2, 36f), "🌙 直达今晚夜晚（开放直播）",
+            MakeBtn("Step Night", bodyContent, new Vector2(8f, -y), new Vector2(w2, 36f), "直达今晚夜晚（开放直播）",
                 () =>
                 {
                     int d = GameSession.Instance?.State != null ? Mathf.Max(2, GameSession.Instance.State.day) : 2;
                     ctrl?.JumpToDailyDay(d, TimePeriod.Night, null, false);
                 }, 14f, BtnBg);
-            MakeBtn("Skip Cutscene", bodyContent, new Vector2(8f + w2 + 8f, -y), new Vector2(w2, 36f), "⏭ 跳过当前过场 / 睡眠锁定",
+            MakeBtn("Skip Cutscene", bodyContent, new Vector2(8f + w2 + 8f, -y), new Vector2(w2, 36f), "跳过当前过场 / 睡眠锁定",
                 () => ctrl?.SkipActiveCutsceneOrSleep(), 14f, BtnBg);
             y += 50f;
 
@@ -327,7 +355,7 @@ namespace Seabreeze.QuickVerify
                 PlaceId where = gs != null && !gs.IsAtTitle && gs.Memory?.Spawner != null
                     ? gs.Memory.Spawner.ResolveScheduledPlace(actor.id)
                     : (actor.SlotFor(gs != null ? gs.Clock.Period : TimePeriod.Morning)?.ResolvedPlace ?? actor.Place);
-                string caption = $"👤 {actor.displayName}  ·  {GameUI.PlaceName(where)}";
+                string caption = $"› {actor.displayName}  ·  {GameUI.PlaceName(where)}";
                 string id = actor.id;
                 float x = 8f + (i % 2) * (w2 + 8f);
                 float rowY = y + (i / 2) * 42f;
@@ -354,17 +382,17 @@ namespace Seabreeze.QuickVerify
             var ctrl = QuickVerifyController.Instance;
             y = SectionHeader(y, "Day 2+ AI 议程、主动来信与手机调试");
             MakeBtn("Force Pulse", bodyContent, new Vector2(8f, -y), new Vector2(488f, 44f),
-                "⚡ 立即强制触发 AI 日常脉冲 (/api/game/daily/pulse · force)",
+                "★ 立即强制触发 AI 日常脉冲 (/api/game/daily/pulse · force)",
                 () => ctrl?.ForceDailyPulse(), 15f, HighlightBg);
             y += 52f;
 
             MakeBtn("Unlock Contacts", bodyContent, new Vector2(8f, -y), new Vector2(488f, 40f),
-                "📇 一键解锁全部 8 位岛民相识名片（含梨园，立即可测手机私聊）",
+                "✓ 一键解锁全部 8 位岛民相识名片（含梨园，立即可测手机私聊）",
                 () => ctrl?.UnlockAllContacts(), 15f, AccentBg);
             y += 50f;
 
             float w2 = (488f - 8f) / 2f;
-            MakeBtn("Open Phone", bodyContent, new Vector2(8f, -y), new Vector2(w2, 38f), "📱 打开手机面板 (Tab)",
+            MakeBtn("Open Phone", bodyContent, new Vector2(8f, -y), new Vector2(w2, 38f), "打开手机面板 (Tab)",
                 () =>
                 {
                     if (GameUI.Instance != null && GameSession.Instance != null && !GameSession.Instance.IsAtTitle)
@@ -375,7 +403,7 @@ namespace Seabreeze.QuickVerify
                             ?.Invoke(GameUI.Instance, new object[] { "phone" });
                     }
                 }, 14f, BtnBg);
-            MakeBtn("Open Live", bodyContent, new Vector2(8f + w2 + 8f, -y), new Vector2(w2, 38f), "🎥 直接进入晚间直播间",
+            MakeBtn("Open Live", bodyContent, new Vector2(8f + w2 + 8f, -y), new Vector2(w2, 38f), "直接进入晚间直播间",
                 () =>
                 {
                     var gs = GameSession.Instance;
@@ -404,7 +432,7 @@ namespace Seabreeze.QuickVerify
             y = SectionHeader(y, "启动自动直达预设（保存后下次点 Play 免点标题页直接进！）");
             var preset = QuickVerifySettings.BootPreset;
             MakeBtn("Boot None", bodyContent, new Vector2(8f, -y), new Vector2(488f, 38f),
-                (preset == QuickVerifyBootPreset.None ? "✓ " : "") + "正常启动：停留在标题页（可随时按 F9 手动跳关）",
+                (preset == QuickVerifyBootPreset.None ? "✓ " : "") + "正常启动：停留在标题页（可随时点右上角或 Ctrl+K 跳关）",
                 () => { QuickVerifySettings.BootPreset = QuickVerifyBootPreset.None; RebuildTabContent(); }, 14f,
                 preset == QuickVerifyBootPreset.None ? AccentBg : BtnBg);
             y += 44f;
@@ -423,14 +451,14 @@ namespace Seabreeze.QuickVerify
 
             y = SectionHeader(y, "可插拔与彻底卸载说明");
             MakeText("Pluggable Note", bodyContent, TL, TL, new Vector2(10f, -y), new Vector2(484f, 118f),
-                "1. 临时隐藏：点击下方按钮可在运行时关闭外挂悬浮标；随时可通过顶部菜单 Seabreeze → Quick Verify 重新开启。\n" +
-                "2. 正式发布自动剥离：本插件仅在 UNITY_EDITOR / DEVELOPMENT_BUILD 编译生效，正式打包零残留。\n" +
+                "1. 快捷键：Ctrl+K（Mac 免 Fn 且兼容中文输入法）、F9 或点击右上角胶囊均可开关。\n" +
+                "2. 正式发布自动剥离：仅在 UNITY_EDITOR / DEVELOPMENT_BUILD 编译生效，正式打包零残留。\n" +
                 "3. 物理可插拔：核心工程零引用本目录，直接移走 Assets/Seabreeze/Plugins/QuickVerify 即可物理卸载。",
                 13.5f, TextDim);
             y += 126f;
 
             MakeBtn("Disable Overlay", bodyContent, new Vector2(8f, -y), new Vector2(488f, 38f),
-                "🔌 隐藏并停用测试外挂（可在 Seabreeze 顶部菜单重新启用）",
+                "× 隐藏并停用测试外挂（可在 Seabreeze 顶部菜单重新启用）",
                 () => QuickVerifySettings.Enabled = false, 14f, new Color(0.45f, 0.22f, 0.25f, 0.94f));
             return y + 48f;
         }
