@@ -164,10 +164,12 @@ test("selective AI pulse overrides location, enforces proactive phone caps & met
   assert.equal(cp1.daily.outreach.length, 2);
   assert.equal(cp1.daily.approaches.z.consumed, false);
 
-  // Idempotent repeat pulse in same (day, period) makes zero additional LLM calls
+  // Idempotent repeat pulse in same (day, period) makes zero additional LLM calls, unless force=true is requested by QA plugin
   const callsBeforeRepeat = llmCalls;
   await post("daily/pulse", { metActors: ["z", "liting"] });
   assert.equal(llmCalls, callsBeforeRepeat);
+  await post("daily/pulse", { metActors: ["z", "liting"], force: true });
+  assert.ok(llmCalls > callsBeforeRepeat, "force=true re-runs pulse for QuickVerify QA testing");
 
   // Consume on-sight approach
   const consumed = await post("daily/approach-consumed", { actorId: "z" });

@@ -292,7 +292,7 @@ export class DailyLifeAgent {
     const w = this.engine.world(worldId);
     const daily = ensureDailyState(w);
     const pulseKey = `${w.day}:${w.period}`;
-    if (daily.pulsedKey === pulseKey) {
+    if (daily.pulsedKey === pulseKey && !options.force) {
       return { pulsed: false, daily };
     }
     const lockKey = `${worldId}:${runId}:${pulseKey}`;

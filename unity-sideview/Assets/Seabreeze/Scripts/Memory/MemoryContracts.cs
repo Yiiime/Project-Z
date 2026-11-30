@@ -16,7 +16,7 @@ namespace Seabreeze
     {
         public string worldId,runId,requestId,checkpoint,actorId,recipientId,conversationId,topic,scene,locationId,channel,proposalId,taskId,stepId,receiptId,performerId,responderId,text;
         public string playerName,place;
-        public int day,period,turn;public bool accepted,succeeded;
+        public int day,period,turn;public bool accepted,succeeded,force;
         public string[] candidates=Array.Empty<string>(),observers=Array.Empty<string>(),reachableLocations=Array.Empty<string>(),metActors=Array.Empty<string>();
         public string[][] companionRoutes=Array.Empty<string[]>();
         public string weather,syncMode="reference-v1",sourceEventId,roomId,roomToken;public bool portable;

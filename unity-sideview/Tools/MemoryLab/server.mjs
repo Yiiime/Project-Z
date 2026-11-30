@@ -753,7 +753,7 @@ export function createServer({
             );
             result = gameResponse(world);
           } else if (url.pathname === "/api/game/daily/pulse") {
-            result = gameResponse(world, await dailyLife.pulse(world, p.runId, p.requestId, { metActors: p.metActors }));
+            result = gameResponse(world, await dailyLife.pulse(world, p.runId, p.requestId, { metActors: p.metActors, force: p.force === true }));
           } else if (url.pathname === "/api/game/daily/approach-consumed") {
             result = gameResponse(world, dailyLife.consumeApproach(world, p.actorId, p.day, p.period));
           } else if (url.pathname === "/api/game/phone/reply") {
