@@ -6,9 +6,30 @@ using UnityEngine;
 
 namespace Seabreeze.Editor
 {
+    [InitializeOnLoad]
     public static class QuickVerifyMenu
     {
         const string Root = "Seabreeze/Quick Verify (测试外挂)/";
+        const string EntryScenePath = "Assets/Seabreeze/Scenes/Street.unity";
+
+        static QuickVerifyMenu()
+        {
+            EditorApplication.delayCall += EnsureEntrySceneIfUntitled;
+            EditorApplication.playModeStateChanged += state =>
+            {
+                if (state == PlayModeStateChange.ExitingEditMode)
+                    EnsureEntrySceneIfUntitled();
+            };
+        }
+
+        static void EnsureEntrySceneIfUntitled()
+        {
+            if (Application.isBatchMode || EditorApplication.isCompiling || EditorApplication.isUpdating || EditorApplication.isPlaying)
+                return;
+            var active = EditorSceneManager.GetActiveScene();
+            if (string.IsNullOrEmpty(active.path) && !active.isDirty && System.IO.File.Exists(EntryScenePath))
+                EditorSceneManager.OpenScene(EntryScenePath);
+        }
 
         [MenuItem(Root + "★ 一键启动 Day 2 上午测试（自动切本地服务 + Play）", priority = 0)]
         public static void OneClickLaunchDay2Local()
@@ -23,7 +44,7 @@ namespace Seabreeze.Editor
             if (!EditorApplication.isPlaying)
             {
                 if (string.IsNullOrEmpty(EditorSceneManager.GetActiveScene().path))
-                    EditorSceneManager.OpenScene("Assets/Seabreeze/Scenes/Street.unity");
+                    EditorSceneManager.OpenScene(EntryScenePath);
                 EditorApplication.isPlaying = true;
                 return;
             }

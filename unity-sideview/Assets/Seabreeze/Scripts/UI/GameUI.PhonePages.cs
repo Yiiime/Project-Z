@@ -87,11 +87,15 @@ namespace Seabreeze
                 field.lineType = TMP_InputField.LineType.SingleLine;
                 var area = Stretch("Reply text area", composer.transform, new Vector2(16, 10), new Vector2(-84, -10));
                 area.gameObject.AddComponent<RectMask2D>();
-                var entered = Label("Reply text", area, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero, "", 16, PhoneWhite);
-                Fill(entered.rectTransform); entered.textWrappingMode = TextWrappingModes.NoWrap; entered.richText = false;
+                var entered = Label("Reply text", area, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero, "", 16, PhoneWhite, TextAlignmentOptions.MidlineLeft);
+                entered.rectTransform.anchorMin = Vector2.zero; entered.rectTransform.anchorMax = Vector2.one;
+                entered.rectTransform.offsetMin = Vector2.zero; entered.rectTransform.offsetMax = Vector2.zero;
+                entered.textWrappingMode = TextWrappingModes.NoWrap; entered.richText = false;
                 var placeholder = Label("Reply placeholder", area, Vector2.zero, Vector2.zero, Vector2.zero, Vector2.zero,
-                    sending ? "正在等待对方回信…" : "发消息给 " + PersonName(actorId) + "…", 15, PhoneMuted);
-                Fill(placeholder.rectTransform); placeholder.richText = false;
+                    sending ? "正在等待对方回信…" : "发消息给 " + PersonName(actorId) + "…", 15, PhoneMuted, TextAlignmentOptions.MidlineLeft);
+                placeholder.rectTransform.anchorMin = Vector2.zero; placeholder.rectTransform.anchorMax = Vector2.one;
+                placeholder.rectTransform.offsetMin = Vector2.zero; placeholder.rectTransform.offsetMax = Vector2.zero;
+                placeholder.richText = false;
                 field.textViewport = area; field.textComponent = entered; field.placeholder = placeholder;
                 field.richText = false; field.text = phoneDraft; field.interactable = !sending;
                 field.onValueChanged.AddListener(v => phoneDraft = v);
