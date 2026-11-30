@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -6,8 +6,13 @@ import { parseObject } from "./natural-memory.mjs";
 import { TurnError } from "./policy.mjs";
 
 const MODULE_DIR = dirname(fileURLToPath(import.meta.url));
-const CHARACTERS_PATH = resolve(MODULE_DIR, "../../../Assets/Seabreeze/Resources/Memory/characters.json");
-const LOCATIONS_PATH = resolve(MODULE_DIR, "../../../Assets/Seabreeze/Resources/Memory/locations.json");
+function resolveWorldDataPath(fileName) {
+  const assetPath = resolve(MODULE_DIR, "../../../Assets/Seabreeze/Resources/Memory", fileName);
+  if (existsSync(assetPath)) return assetPath;
+  return resolve(MODULE_DIR, "../content/current/world", fileName);
+}
+const CHARACTERS_PATH = resolveWorldDataPath("characters.json");
+const LOCATIONS_PATH = resolveWorldDataPath("locations.json");
 
 export const PERIOD_NAMES = ["Morning", "Afternoon", "Evening", "Night"];
 export const PERIOD_LABELS = ["上午", "午后", "傍晚", "夜晚"];
