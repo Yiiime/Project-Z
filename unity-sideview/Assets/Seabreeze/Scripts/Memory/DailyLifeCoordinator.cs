@@ -134,6 +134,22 @@ namespace Seabreeze
             });
         }
 
+        public void SyncAfterExternalPulse()
+        {
+            if (session?.State == null) return;
+            lastPulsedKey = session.State.day + ":" + session.State.period;
+            cachedCheckpoint = "";
+            ObserveIncomingOutreach();
+            var refreshedDaily = CurrentDaily();
+            if (refreshedDaily?["overrides"] is JObject overrides && overrides.Properties().Any() &&
+                !(memory?.PlayerChatOpen ?? false) && world?.Stage != null && !world.IsTransitioning)
+            {
+                memory?.Spawner?.Reload();
+                memory?.Spawner?.PrepareStage(world.Stage);
+            }
+            session.NotifyChanged();
+        }
+
         void ObserveIncomingOutreach()
         {
             var daily = CurrentDaily();

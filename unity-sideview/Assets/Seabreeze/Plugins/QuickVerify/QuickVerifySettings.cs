@@ -34,8 +34,12 @@ namespace Seabreeze.QuickVerify
         {
             get
             {
-                if (Application.isBatchMode) return true;
                 var args = Environment.GetCommandLineArgs();
+                for (int i = 0; i < args.Length; i++)
+                {
+                    if (args[i] == "-forceQuickVerify") return false;
+                }
+                if (Application.isBatchMode) return true;
                 for (int i = 0; i < args.Length; i++)
                 {
                     string a = args[i];

@@ -35,6 +35,10 @@ namespace Seabreeze
         {
             Instance = this;
         }
+        void OnEnable()
+        {
+            if (Instance == null) Instance = this;
+        }
 
         public void Initialize()
         {

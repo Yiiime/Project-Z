@@ -22,9 +22,11 @@ namespace Seabreeze.QuickVerify
             "z", "liyuan", "liting", "axing", "zhengyi", "xiaoxiaoqing", "linxu", "zhou_bobo"
         };
 
-        bool busy, bootPresetApplied;
+        bool busy, pulseBusy, bootPresetApplied;
+        float pulseStartedAt;
         float speedMultiplier = 1f;
         public bool IsBusy => busy;
+        public bool IsPulseBusy => pulseBusy && (Time.unscaledTime - pulseStartedAt) < 52f;
         public float SpeedMultiplier => speedMultiplier;
         public string LastActionStatus { get; private set; } = "就绪 · 点击右上角胶囊或按 Ctrl+K / F9 展开收起";
 
@@ -48,6 +50,11 @@ namespace Seabreeze.QuickVerify
         {
             if (Instance != null && Instance != this) { Destroy(gameObject); return; }
             Instance = this;
+        }
+
+        void OnEnable()
+        {
+            if (Instance == null) Instance = this;
         }
 
         void OnDestroy()
@@ -220,6 +227,7 @@ namespace Seabreeze.QuickVerify
         IEnumerator AdvanceKeepingMemoriesRoutine(int targetDay, TimePeriod targetPeriod, PlaceId? destination)
         {
             busy = true;
+            pulseBusy = false;
             var session = GameSession.Instance;
             try
             {
@@ -548,42 +556,106 @@ namespace Seabreeze.QuickVerify
 
         public void ForceDailyPulse()
         {
-            var session = GameSession.Instance;
+            if (IsPulseBusy)
+            {
+                const string waitMsg = "AI 日常脉冲正在生成中，请稍候…";
+                SetStatus(waitMsg);
+                GameSession.Instance?.Story?.Notify(waitMsg);
+                return;
+            }
+            var session = GameSession.Instance ?? FindFirstObjectByType<GameSession>();
             var memory = session?.Memory;
             if (session == null || session.IsAtTitle || memory?.Client == null)
             {
-                SetStatus("请先在游戏内连接角色服务后再触发脉冲");
+                const string needGame = "请先进入小岛（或点击一键直达 Day 2）后再触发 AI 脉冲";
+                SetStatus(needGame);
+                session?.Story?.Notify(needGame);
                 return;
             }
-            if (!memory.Client.CanGenerate)
+            if (session.State != null && session.State.day < 2 && (session.FirstDay?.Active ?? false))
             {
-                SetStatus("当前正在对话或同步队列未空（" + memory.Client.Status + "），请稍候再点");
+                const string needDay2 = "当前仍在首日引导阶段，请先直达 Day 2+ 再测试日常 AI 脉冲";
+                SetStatus(needDay2);
+                session.Story?.Notify(needDay2);
                 return;
             }
-            SetStatus("正在请求 /api/game/daily/pulse (force=true)…");
+            if (memory.PlayerChatOpen)
+            {
+                memory.Conversations?.CancelAll("QuickVerify 触发日常脉冲");
+            }
+
+            pulseBusy = true;
+            pulseStartedAt = Time.unscaledTime;
+            SetStatus("正在请求大模型生成岛民动态与主动来信（约 2～6 秒）…");
+            session.Story?.Notify("正在生成岛民 AI 日常脉冲…");
+            GetComponent<QuickVerifyOverlay>()?.RefreshDrawerButtons();
+
             var req = memory.Client.RequestBase();
             req.force = true;
-            req.metActors = memory.Daily != null ? memory.Daily.GatherMetActors() : AllEightActors;
+            req.place = session.CurrentPlace.ToString();
+            var met = memory.Daily != null ? memory.Daily.GatherMetActors() : AllEightActors;
+            req.metActors = met != null && met.Length > 0 ? met : AllEightActors;
+
             memory.Client.PostDaily("/api/game/daily/pulse", req, reply =>
             {
+                pulseBusy = false;
+                memory.Daily?.SyncAfterExternalPulse();
                 if (WorldDirector.Instance?.Stage != null && !WorldDirector.Instance.IsTransitioning && !memory.PlayerChatOpen)
                 {
                     memory.Spawner?.Reload();
                     memory.Spawner?.PrepareStage(WorldDirector.Instance.Stage);
                 }
                 session.NotifyChanged();
-                string msg = "AI 日常脉冲已完成 · 可按 Tab 看消息或查看场景 NPC 变化";
-                SetStatus(msg);
-                session.Story?.Notify(msg);
+                session.Save();
+
+                string summary = FormatPulseSummary(reply?.pulseSummary);
+                SetStatus(summary);
+                session.Story?.Notify(summary);
+                GetComponent<QuickVerifyOverlay>()?.RefreshDrawerButtons();
             }, err =>
             {
-                SetStatus("脉冲失败：" + err);
-            });
+                pulseBusy = false;
+                string failMsg = "脉冲失败：" + err;
+                SetStatus(failMsg);
+                session.Story?.Notify(failMsg);
+                GetComponent<QuickVerifyOverlay>()?.RefreshDrawerButtons();
+            }, 45, 15f);
+        }
+
+        static string FormatPulseSummary(JObject summary)
+        {
+            if (summary == null)
+                return "AI 日常脉冲已完成 · 可按 Tab 查看手机来信或观察同屏岛民";
+            var parts = new List<string>();
+            if (summary["messagedActors"] is JArray msgArr && msgArr.Count > 0)
+            {
+                var names = msgArr.Select(x => SevenCharacterCatalog.Name((string)x["actorId"])).Distinct().ToArray();
+                parts.Add("收到 " + string.Join("、", names) + " 的手机来信(按Tab查看)");
+            }
+            if (summary["approachActors"] is JArray appArr && appArr.Count > 0)
+            {
+                var names = appArr.Select(x => SevenCharacterCatalog.Name((string)x["actorId"])).Distinct().ToArray();
+                parts.Add(string.Join("、", names) + " 主动上前搭话");
+            }
+            if (summary["movedActors"] is JArray movArr && movArr.Count > 0)
+            {
+                var moves = movArr.Select(x => SevenCharacterCatalog.Name((string)x["actorId"]) + "→" + ((string)x["placeName"] ?? (string)x["place"])).ToArray();
+                parts.Add("临时动身：" + string.Join("，", moves));
+            }
+            if (parts.Count == 0)
+            {
+                var updated = (summary["updatedActors"] as JArray)?.Select(x => SevenCharacterCatalog.Name((string)x)).ToArray() ?? Array.Empty<string>();
+                return updated.Length > 0
+                    ? "AI 日常脉冲已完成（已评估 " + string.Join("、", updated) + "）"
+                    : "AI 日常脉冲已完成 · 当前岛民维持既有作息";
+            }
+            return "AI 脉冲完成：" + string.Join(" · ", parts);
         }
 
         IEnumerator ApplyFullStateRoutine(SaveData nextState, PlaceId targetPlace, float? explicitX, string completionNote)
         {
             busy = true;
+            pulseBusy = false;
             var session = GameSession.Instance;
             var world = WorldDirector.Instance;
             try

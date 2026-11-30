@@ -753,7 +753,25 @@ export function createServer({
             );
             result = gameResponse(world);
           } else if (url.pathname === "/api/game/daily/pulse") {
-            result = gameResponse(world, await dailyLife.pulse(world, p.runId, p.requestId, { metActors: p.metActors, force: p.force === true }));
+            if (Number.isInteger(p.day) && Number.isInteger(p.period)) {
+              const targetHour = logicalHour(p.day, p.period);
+              if (targetHour > w.hour + 0.001) {
+                const prevDay = w.day, prevPeriod = w.period;
+                w.day = p.day;
+                w.period = p.period;
+                w.hour = targetHour;
+                engine.save(w);
+                dailyLife.onClockSync(world, prevDay, prevPeriod);
+              }
+            }
+            result = gameResponse(
+              world,
+              await dailyLife.pulse(world, p.runId, p.requestId, {
+                metActors: p.metActors,
+                force: p.force === true,
+                place: typeof p.place === "string" ? p.place : "",
+              }),
+            );
           } else if (url.pathname === "/api/game/daily/approach-consumed") {
             result = gameResponse(world, dailyLife.consumeApproach(world, p.actorId, p.day, p.period));
           } else if (url.pathname === "/api/game/phone/reply") {

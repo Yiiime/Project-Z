@@ -29,6 +29,10 @@ namespace Seabreeze
             if (Instance && Instance != this) { Destroy(gameObject); return; }
             Instance = this;
         }
+        void OnEnable()
+        {
+            if (Instance == null) Instance = this;
+        }
         public void Initialize(bool atTitle = false)
         {
             if (IsReady) return;

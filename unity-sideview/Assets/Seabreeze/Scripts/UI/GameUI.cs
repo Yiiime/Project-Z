@@ -66,6 +66,10 @@ namespace Seabreeze
             observedEnding=session.State.ending ?? "";
             RefreshHUD(); OnDialogueChanged();
         }
+        void OnEnable()
+        {
+            if (Instance == null && initialized) Instance = this;
+        }
         void OnDestroy()
         {
             DisposePhone();

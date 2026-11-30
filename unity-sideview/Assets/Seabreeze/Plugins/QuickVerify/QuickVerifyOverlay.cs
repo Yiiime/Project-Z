@@ -29,11 +29,14 @@ namespace Seabreeze.QuickVerify
         TextMeshProUGUI pillLabel, headerStateText, footerStatusText;
         TMP_FontAsset chineseFont;
 
-        int activeTab;
-        int selectedDay = 2;
-        TimePeriod selectedPeriod = TimePeriod.Morning;
+        [SerializeField] int activeTab;
+        [SerializeField] int selectedDay = 2;
+        [SerializeField] TimePeriod selectedPeriod = TimePeriod.Morning;
         float nextStatusRefresh;
         bool initialized;
+
+        QuickVerifyController Controller => QuickVerifyController.Instance != null ? QuickVerifyController.Instance : GetComponent<QuickVerifyController>();
+        static GameSession Session => GameSession.Instance != null ? GameSession.Instance : FindFirstObjectByType<GameSession>();
 
         static readonly (PlaceId place, string label)[] QuickScenes =
         {
@@ -57,8 +60,22 @@ namespace Seabreeze.QuickVerify
 
         void Start()
         {
+            EnsureBuilt();
+        }
+
+        void OnEnable()
+        {
+            if (Application.isPlaying) EnsureBuilt();
+        }
+
+        void EnsureBuilt()
+        {
+            if (initialized) return;
+            var stale = transform.Find("QuickVerify Canvas");
+            if (stale != null) DestroyImmediate(stale.gameObject);
             EnsureEventSystem();
             BuildCanvas();
+            QuickVerifySettings.Changed -= SyncVisibility;
             QuickVerifySettings.Changed += SyncVisibility;
             SyncVisibility();
         }
@@ -122,11 +139,18 @@ namespace Seabreeze.QuickVerify
             panelRoot.gameObject.SetActive(value);
             if (value)
             {
-                var s = GameSession.Instance?.State;
+                var s = Session?.State;
                 if (s != null && s.day >= 2) selectedDay = s.day;
                 RebuildTabContent();
                 RefreshLiveTelemetry();
             }
+        }
+
+        public void RefreshDrawerButtons()
+        {
+            if (!initialized || panelRoot == null || !panelRoot.gameObject.activeSelf) return;
+            RebuildTabContent();
+            RefreshLiveTelemetry();
         }
 
         void SyncVisibility()
@@ -200,7 +224,8 @@ namespace Seabreeze.QuickVerify
             scroll.content = bodyContent;
 
             // Footer status bar
-            footerStatusText = MakeText("Footer", panelRoot, TL, TL, new Vector2(18f, -658f), new Vector2(504f, 36f), "", 13f, new Color(0.95f, 0.87f, 0.65f));
+            footerStatusText = MakeText("Footer", panelRoot, TL, TL, new Vector2(18f, -656f), new Vector2(504f, 40f), "", 13f, new Color(0.95f, 0.87f, 0.65f));
+            footerStatusText.overflowMode = TextOverflowModes.Ellipsis;
 
             initialized = true;
             panelRoot.gameObject.SetActive(QuickVerifySettings.Expanded);
@@ -210,8 +235,8 @@ namespace Seabreeze.QuickVerify
 
         void RefreshLiveTelemetry()
         {
-            var s = GameSession.Instance;
-            var ctrl = QuickVerifyController.Instance;
+            var s = Session;
+            var ctrl = Controller;
             if (s == null || !s.IsReady)
             {
                 pillLabel.text = "★ 测试跳关 [Ctrl+K]";
@@ -258,7 +283,7 @@ namespace Seabreeze.QuickVerify
 
         float BuildStoryAndDayTab(float y)
         {
-            var ctrl = QuickVerifyController.Instance;
+            var ctrl = Controller;
             y = SectionHeader(y, "一键跳过首日 → 直入日常循环（标题页 / 视频过场中均可直接点）");
             MakeBtn("Hero Day2", bodyContent, new Vector2(8f, -y), new Vector2(488f, 46f),
                 "★ 一键直达 Day 2 上午 · 公共街（完成首日相识 & 解锁全员手机）",
@@ -338,8 +363,8 @@ namespace Seabreeze.QuickVerify
 
         float BuildTeleportTab(float y)
         {
-            var ctrl = QuickVerifyController.Instance;
-            var gs = GameSession.Instance;
+            var ctrl = Controller;
+            var gs = Session;
             y = SectionHeader(y, "一键追人：瞬移到岛民当前所在场景与身旁（实时显示当期去向）");
             float w2 = (488f - 8f) / 2f;
             var actors = SevenCharacterCatalog.Actors;
@@ -373,16 +398,18 @@ namespace Seabreeze.QuickVerify
 
         float BuildAiToolsTab(float y)
         {
-            var ctrl = QuickVerifyController.Instance;
+            var ctrl = Controller;
+            bool pulsing = ctrl != null && ctrl.IsPulseBusy;
             y = SectionHeader(y, "Day 2+ AI 议程、主动来信与手机调试");
-            MakeBtn("Force Pulse", bodyContent, new Vector2(8f, -y), new Vector2(488f, 44f),
-                "★ 立即强制触发 AI 日常脉冲 (/api/game/daily/pulse · force)",
-                () => ctrl?.ForceDailyPulse(), 15f, HighlightBg);
+            var pulseBtn = MakeBtn("Force Pulse", bodyContent, new Vector2(8f, -y), new Vector2(488f, 44f),
+                pulsing ? "… 正在请求大模型生成 AI 脉冲（约 2～6 秒）…" : "★ 立即强制触发 AI 日常脉冲 (/api/game/daily/pulse · force)",
+                () => Controller?.ForceDailyPulse(), 15f, pulsing ? WarnBg : HighlightBg);
+            pulseBtn.interactable = !pulsing;
             y += 52f;
 
             MakeBtn("Unlock Contacts", bodyContent, new Vector2(8f, -y), new Vector2(488f, 40f),
                 "✓ 一键解锁全部 8 位岛民相识名片（含梨园，立即可测手机私聊）",
-                () => ctrl?.UnlockAllContacts(), 15f, AccentBg);
+                () => Controller?.UnlockAllContacts(), 15f, AccentBg);
             y += 50f;
 
             float w2 = (488f - 8f) / 2f;

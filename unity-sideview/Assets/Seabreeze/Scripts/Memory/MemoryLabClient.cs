@@ -91,10 +91,11 @@ namespace Seabreeze
         public bool CanGenerateFor(string actor)=>CanGenerate&&RuntimeSynchronized(actor);
         bool HasUndeliveredSpeech(string actor)=>session.State.memory.outbox.Any(e=>e.kind=="utterance"&&(e.speakerId==actor||e.recipientId==actor));
         public string Status => !Reachable?"记忆服务未连接":!Configured?"尚未配置模型":!Synchronized?"正在同步记忆":Time.unscaledTime<retryModelAt?"模型暂时不可用，稍后重试":Mode=="simulated"?"模拟模型验收":"模型已连接";
+        HttpClient EnsureHttp() => http ?? (http = new HttpClient(CloudGameSession.BusinessHandler(MemoryRuntimeConfig.Settings.serviceUrl, new HttpClientHandler { UseProxy=false,AllowAutoRedirect=false })) { Timeout=Timeout.InfiniteTimeSpan });
         public void Initialize(GameSession owner)
         {
             session=owner;
-            http=new HttpClient(CloudGameSession.BusinessHandler(MemoryRuntimeConfig.Settings.serviceUrl, new HttpClientHandler { UseProxy=false,AllowAutoRedirect=false })) { Timeout=Timeout.InfiniteTimeSpan };
+            EnsureHttp();
             BeginWorld();
         }
         public void BeginWorld()
@@ -141,7 +142,7 @@ namespace Seabreeze
         IEnumerator LiveSnapshot(){yield return Send("/api/game/checkpoint",RequestBase(),8,r=>Accept(r,session.State.memory),e=>LastError=e);liveSnapshotPending=false;}
         void Update()
         {
-            if(session==null||session.State?.memory==null||http==null)return;
+            if(session==null||session.State?.memory==null||EnsureHttp()==null)return;
             if(LiveBinding!=null&&!liveSnapshotPending&&Time.unscaledTime>=nextLiveSnapshot){nextLiveSnapshot=Time.unscaledTime+3;liveSnapshotPending=true;StartCoroutine(LiveSnapshot());}
             if(!checking&&Time.unscaledTime>=nextHealth){checking=true;nextHealth=Time.unscaledTime+3;StartCoroutine(Health());}
             if(LiveBinding==null&&Reachable&&!opened&&!opening&&Time.unscaledTime>=nextOpen){opening=true;nextOpen=Time.unscaledTime+5;StartCoroutine(Open());}
@@ -270,11 +271,20 @@ namespace Seabreeze
         IEnumerator AfterSynchronized(Action<MemoryReply> completed){while(!CanGenerate)yield return null;completed(new MemoryReply{ok=true});}
         public void ConfirmTaskStep(string task,string step,string performer,Newtonsoft.Json.Linq.JObject evidence)
         {session.Memory.Append(new MemoryEvent{kind="task_receipt",taskId=task,stepId=step,performerId=performer,receiptId=Guid.NewGuid().ToString("N"),succeeded=true,participants=evidence?["participants"]?.ToObject<string[]>()??Array.Empty<string>(),voluntaryConsents=evidence?["voluntary_consents"]?.ToObject<string[]>()??Array.Empty<string>(),messageEventId=(string)evidence?["message_event_id"]});}
-        public void PostDaily(string endpoint,MemoryRequest request,Action<MemoryReply> complete,Action<string> failed=null,int timeoutSeconds=25)
+        public void PostDaily(string endpoint,MemoryRequest request,Action<MemoryReply> complete,Action<string> failed=null,int timeoutSeconds=45,float waitReadySeconds=15f)
         {
-            if(!CanGenerate){failed?.Invoke("角色服务尚未同步，请稍候。");return;}
+            StartCoroutine(PostDailyRoutine(endpoint,request,complete,failed,timeoutSeconds,waitReadySeconds));
+        }
+        IEnumerator PostDailyRoutine(string endpoint,MemoryRequest request,Action<MemoryReply> complete,Action<string> failed,int timeoutSeconds,float waitReadySeconds)
+        {
+            int version=generation;
+            float waitUntil=Time.unscaledTime+Mathf.Max(0f,waitReadySeconds);
+            while(!CanGenerate&&version==generation&&Time.unscaledTime<waitUntil)yield return null;
+            if(version!=generation){failed?.Invoke("已切换时间线，脉冲已取消");yield break;}
+            if(!CanGenerate){string msg="角色服务尚未就绪（"+Status+"），请稍候重试。";BackgroundError=msg;failed?.Invoke(msg);yield break;}
             var state=session.State.memory;
-            StartCoroutine(Send(endpoint,request,timeoutSeconds,r=>{Accept(r,state);BackgroundError="";complete?.Invoke(r);},e=>{BackgroundError=e;failed?.Invoke(e);}));
+            if(request!=null){request.runId=RunId;request.day=session.State.day;request.period=session.State.period;request.weather=session.State.weather;}
+            yield return Send(endpoint,request,timeoutSeconds,r=>{Accept(r,state);BackgroundError="";complete?.Invoke(r);},e=>{BackgroundError=e;failed?.Invoke(e);});
         }
         public Task<PhoneChatReply> SendPhoneChatAsync(PhoneChatRequest chatRequest,string[] metActors,CancellationToken cancellation)
         {
@@ -487,7 +497,7 @@ namespace Seabreeze
                 request.Headers.Add("X-Z-Memory","1");
                 if(input!=null)request.Content=new StringContent(JsonConvert.SerializeObject(input),Encoding.UTF8,"application/json");
                 Task<HttpResponseMessage> task=null;
-                try{task=http.SendAsync(request,cts.Token);}catch{ }
+                try{task=EnsureHttp().SendAsync(request,cts.Token);}catch{ }
                 if(task==null){requests.Remove(key);cts.Dispose();if(version==generation)failed("无法连接记忆服务。");yield break;}
                 while(!task.IsCompleted&&version==generation)yield return null;
                 if(version!=generation){cts.Cancel();requests.Remove(key);cts.Dispose();yield break;}
