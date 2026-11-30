@@ -247,13 +247,6 @@ namespace Seabreeze.QuickVerify
             }
 
             float y = 6f;
-            if (CloudGameSession.Enabled)
-            {
-                var warn = MakeBox("Cloud Warning", bodyContent, TL, TL, new Vector2(8f, -y), new Vector2(488f, 44f), WarnBg);
-                MakeText("Warn text", warn, TL, TL, new Vector2(12f, -5f), new Vector2(464f, 36f),
-                    "提示：当前连接的是线上旧版云端，测本分支新接口请在顶部菜单切换「本地开发」后重按 Play。", 12.5f, TextMain);
-                y += 52f;
-            }
 
             if (activeTab == 0) y = BuildStoryAndDayTab(y);
             else if (activeTab == 1) y = BuildTeleportTab(y);

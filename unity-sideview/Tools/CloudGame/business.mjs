@@ -5,7 +5,7 @@ import {GameBudget} from './budget.mjs';
 
 const uuid = '[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}';
 const livePath = new RegExp('^/v1/live/sessions/(' + uuid + ')(?:/(events|inputs|receipts|control|heartbeat|asr|dictation|voice/config|artifacts/[a-f0-9]{64}|audio-stream/' + uuid + '))?$');
-const memoryWork = new Set(['sync', 'intent', 'utterance', 'story/plan']);
+const memoryWork = new Set(['sync', 'intent', 'utterance', 'story/plan', 'daily/pulse', 'phone/reply']);
 const fail = (status, message) => Object.assign(new Error(message), {status});
 
 // LanPlay is the authority for the internal routes. The public edge narrows it to the

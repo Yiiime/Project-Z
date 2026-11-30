@@ -85,6 +85,9 @@ test('LAN gateway: TLS, player isolation, streaming, cancellation, route boundar
       const result = await fetch(first.state.memoryUrl + route, {method: 'POST', body: '{}'}); assert.equal(result.status, 403);
     }
     assert.equal(allowed('live', 'POST', '/api/singing/tasks'), false);
+    assert.equal(allowed('memory', 'POST', '/api/game/daily/pulse'), true);
+    assert.equal(allowed('memory', 'POST', '/api/game/daily/approach-consumed'), true);
+    assert.equal(allowed('memory', 'POST', '/api/game/phone/reply'), true);
     assert.equal((await fetch(first.state.memoryUrl + '/api/health', {headers: {Origin: 'https://unrelated.example'}})).status, 403);
   });
   const liveHeaders = {Authorization: 'Bearer ' + first.state.connection.token, 'Content-Type': 'application/json'};

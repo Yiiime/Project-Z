@@ -23,7 +23,8 @@ export async function body(req, limit = 8_000_000) {
 }
 const memoryActions = new Set(['open', 'sync', 'runtime/sync', 'runtime', 'focus', 'intent', 'utterance',
   'commit', 'cancel', 'checkpoint', 'close', 'state', 'speech', 'speech/stream', 'speech/cancel',
-  'task/respond', 'task/invite', 'task/receipt', 'story/plan', 'live/open', 'live/close']);
+  'task/respond', 'task/invite', 'task/receipt', 'story/plan', 'live/open', 'live/close',
+  'daily/pulse', 'daily/approach-consumed', 'phone/reply']);
 export function allowed(surface, method, pathname) {
   if (surface === 'memory') return method === 'GET' && pathname === '/api/health' ||
     method === 'POST' && pathname.startsWith('/api/game/') && memoryActions.has(pathname.slice(10));
