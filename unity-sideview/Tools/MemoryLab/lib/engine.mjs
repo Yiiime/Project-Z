@@ -1,4 +1,5 @@
 import { memoryProjection, privateOffer, narrativeChange, rememberNarration } from "./live-memory.mjs";
+import { DAILY_PLACES, DAILY_SPOT_MAP } from "./daily-life.mjs";
 import { speechDelivery } from "./speech-delivery.mjs";
 import { uid } from "./store.mjs";
 import { createHash } from "node:crypto";
@@ -573,7 +574,6 @@ export class Engine {
   }
   day(world) {
     const w = this.world(world);
-    if (w.day >= 7) throw new TurnError("当前已到Day7，可以继续对话");
     w.day++;
     w.hour += 24;
     w.version++;
@@ -1438,14 +1438,21 @@ export class Engine {
     const dynamic=this.tasks.definition(task,world);
     if(dynamic.dynamic&&success&&!JSON.parse(this.tasks.state(world,task).progress)[step]?.succeeded) {
       const goal=dynamic.steps.find(s=>s.id===step),accepted=w.welcomeAcceptance?.[task];
-      if(!goal||!accepted)throw new TurnError('迎新任务尚未由玩家实际接受');
+      if(!goal||!accepted)throw new TurnError('实时任务尚未由玩家实际接受');
       if(goal.action==='talk_to') {
         const events=this.records(w,'event'),source=this.event(world,details.evidence_id);
         if(!source||source.speaker!==goal.target||source.recipient!=='player'||source.channel!=='private_player_chat'||
           events.findIndex(e=>e.id===source.id)<=events.findIndex(e=>e.id===accepted.eventId))throw new TurnError('需要接受任务之后的实际交流');
       } else if(goal.action==='take_photo') {
-        if(!w.firstDay?.photoIds?.includes(details.evidence_id)||accepted.photoIds.includes(details.evidence_id)||w.firstDay.place!==goal.target)
+        const isWelcome=dynamic.id.startsWith('welcome_');
+        if(!w.firstDay?.photoIds?.includes(details.evidence_id)||accepted.photoIds.includes(details.evidence_id)||(isWelcome&&w.firstDay.place!==goal.target))
           throw new TurnError('需要在指定地点实际拍摄一张新照片');
+      } else if(goal.action==='inspect_spot'&&dynamic.id.startsWith('daily_')) {
+        if(!DAILY_SPOT_MAP.has(goal.target)||typeof details.evidence_id!=='string'||!details.evidence_id)
+          throw new TurnError('需要在对应场所实际查看交互物');
+      } else if(goal.action==='visit_place'&&dynamic.id.startsWith('daily_')) {
+        if(!DAILY_PLACES.has(goal.target)||typeof details.evidence_id!=='string'||!details.evidence_id)
+          throw new TurnError('需要实际抵达目标地点');
       } else throw new TurnError('该实时任务动作没有执行器');
     }
     const changed = this.tasks.record(
@@ -1644,7 +1651,7 @@ export class Engine {
       if(initialSeed)w.initialSeed=initialSeed;
       w.actors = this.initialActors(w.initialMetrics || {},w.initialSeed||null);
       delete w.zNarrated;
-      for (const key of ["firstDay","storyPlans","welcomeTriggers","welcomeAcceptance"]) delete w[key];
+      for (const key of ["firstDay","storyPlans","welcomeTriggers","welcomeAcceptance","daily"]) delete w[key];
       w.seq=0;w.hour=0;w.day=1;w.period=0;w.tick=0;w.reflected={};w.memoryRevision=0;
     }
     w.epoch = epoch;

@@ -66,8 +66,9 @@ test('onboarding gates require three distinct present actors and never require L
   assert(!allowedStoryTools(storyContext(context('Harbor'))).includes('offer_walk'));
   assert(allowedStoryTools(storyContext(context('Harbor',{harborReady:true}))).includes('offer_walk'));
 });
-test('daily room only becomes available after four rests',()=>{
-  for(let n=0;n<4;n++)assert(!allowedStoryTools(storyContext(context('DailyReady',{restActions:n}))).includes('open_live'));
+test('daily room becomes available on Night (period 3 or three period transitions)',()=>{
+  for(let n=0;n<3;n++)assert(!allowedStoryTools(storyContext(context('DailyReady',{period:n,restActions:n}))).includes('open_live'));
+  assert(allowedStoryTools(storyContext(context('DailyReady',{period:3,restActions:3}))).includes('open_live'));
   assert(allowedStoryTools(storyContext(context('DailyReady',{restActions:4}))).includes('open_live'));
   assert(allowedStoryTools(storyContext(context('EveningReady'))).includes('open_live'));
 });

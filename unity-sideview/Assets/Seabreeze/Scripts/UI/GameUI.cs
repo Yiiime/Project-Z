@@ -127,13 +127,33 @@ namespace Seabreeze
             objectiveText.richText=false;objectiveText.lineSpacing=5;
             firstDayTaskSurface.gameObject.SetActive(false);
         }
+        string DailyHudObjective()
+        {
+            if (session == null || session.State == null) return "";
+            if (session.Clock.PendingNightRest) return "今晚直播结束了 · 回到家中床边按 E 休息一夜";
+            if (phoneData != null)
+            {
+                var tracked = phoneData.Tasks.FirstOrDefault(t => t.Id == phoneData.PinnedTaskId && (t.Status == "active" || t.Status == "offered"))
+                    ?? phoneData.Tasks.FirstOrDefault(t => t.Id != "first_day" && t.Status == "active");
+                if (tracked != null)
+                {
+                    string step = tracked.Status == "offered" ? "与对方交谈回应这份委托" : (tracked.Steps.FirstOrDefault(s => !s.Complete && s.Ready)?.Label ?? "继续完成委托步骤");
+                    return tracked.Title + "\n下一步：" + step;
+                }
+                if (phoneData.UnreadCount > 0)
+                    return "收到 " + phoneData.UnreadCount + " 条未读消息 · 按 Tab 打开手机查看";
+            }
+            if (session.Clock.LiveReady) return "夜色已深 · 随时按 Tab 打开手机进入今晚「直播」";
+            return "";
+        }
         void RefreshObjectiveCard()
         {
             if(firstDayTaskSurface==null)return;
-            bool visible=session.FirstDay?.Active==true;
+            bool firstDayActive=session.FirstDay?.Active==true;
+            string value=firstDayActive?(session.FirstDay.Objective??""):DailyHudObjective();
+            bool visible=!string.IsNullOrEmpty(value);
             if(firstDayTaskSurface.gameObject.activeSelf!=visible)firstDayTaskSurface.gameObject.SetActive(visible);
             if(!visible)return;
-            string value=session.FirstDay.Objective??"";
             if(objectiveText.text==value)return;
             objectiveText.text=value;
             float height=Mathf.Max(30,objectiveText.GetPreferredValues(value,404,0).y+6);
@@ -249,6 +269,13 @@ namespace Seabreeze
             if(dialogueRoot!=null)dialogueRoot.gameObject.SetActive(false);
             if(bottomStrip!=null)bottomStrip.gameObject.SetActive(true);
         }
+        static bool IsTypingInInputField()
+        {
+            var selected = EventSystem.current != null ? EventSystem.current.currentSelectedGameObject : null;
+            if (selected == null) return false;
+            var tmp = selected.GetComponentInParent<TMP_InputField>();
+            return tmp != null && tmp.isFocused;
+        }
         bool FullyRevealed=>dialogueText.maxVisibleCharacters>=dialogueText.textInfo.characterCount;
         void RevealAll()
         { dialogueText.maxVisibleCharacters=int.MaxValue;visibleCharacters=int.MaxValue;foreach(var b in choiceButtons)b.gameObject.SetActive(true);nextText.text="E / 空格  继续"; }
@@ -311,7 +338,7 @@ namespace Seabreeze
                 }
             }
             if(GameInput.Pressed(Key.Escape)) {if(IsPhonePage(overlayMode))PhoneBack();else if(HasOverlay)CloseOverlay();else OpenOverlay("pause");}
-            else if(!session.Dialogue.IsOpen)
+            else if(!session.Dialogue.IsOpen&&!IsTypingInInputField())
             {
                 if(GameInput.Pressed(Key.M))ToggleOverlay("map");
                 if(GameInput.Pressed(Key.Tab)){if(IsPhonePage(overlayMode))CloseOverlay();else ToggleOverlay("phone");}
@@ -336,7 +363,7 @@ namespace Seabreeze
         void OpenOverlay(string mode)
         {
             if (mode == "live" && !(session.FirstDay?.Phase == FirstDayPhase.EveningLive) && !session.Clock.LiveReady)
-            { session.Story.Notify("今天休息安排完成后，就可以进入直播。 "); return; }
+            { session.Story.Notify("等到夜晚降临后，就可以进入今晚的直播。"); return; }
             if(!initialized||IsTransitioning||overlayBusy||(session.Memory?.PlayerChatOpen??false))return;
             if(!IsPhonePage(mode))FinishPhoneClose();
             overlayBusy=true;Time.timeScale=0f;session.SetOverlay(true);HideInteraction();dialogueRoot.gameObject.SetActive(false);

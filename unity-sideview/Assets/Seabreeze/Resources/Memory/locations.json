@@ -43,9 +43,44 @@
       "x": 0
     },
     {
+      "id": "linxu_home",
+      "place": "CaptainHome",
+      "x": 0
+    },
+    {
+      "id": "liting_home",
+      "place": "LiTingHome",
+      "x": 0
+    },
+    {
+      "id": "xiaoxiaoqing_home",
+      "place": "ZiqingHome",
+      "x": 0
+    },
+    {
+      "id": "zhou_bobo_home",
+      "place": "ZhouHome",
+      "x": 0
+    },
+    {
+      "id": "residential_west",
+      "place": "ResidentialCenter",
+      "x": -24
+    },
+    {
+      "id": "residential_west_junction",
+      "place": "ResidentialCenter",
+      "x": -12
+    },
+    {
       "id": "residential_middle",
       "place": "ResidentialCenter",
       "x": 0
+    },
+    {
+      "id": "residential_east",
+      "place": "Forest",
+      "x": -4
     },
     {
       "id": "main_street",
@@ -70,6 +105,51 @@
     {
       "id": "ancient_tree_square",
       "place": "Square",
+      "x": 0
+    },
+    {
+      "id": "seafront_west",
+      "place": "Seafront",
+      "x": -12
+    },
+    {
+      "id": "seafront_rest",
+      "place": "Seafront",
+      "x": -2
+    },
+    {
+      "id": "seafront_east",
+      "place": "BeachEntrance",
+      "x": -5
+    },
+    {
+      "id": "sea_breeze_bar",
+      "place": "BarInterior",
+      "x": 0
+    },
+    {
+      "id": "grocery",
+      "place": "GeneralStore",
+      "x": 0
+    },
+    {
+      "id": "old_bookshop",
+      "place": "Seafront",
+      "x": -7
+    },
+    {
+      "id": "boardwalk",
+      "place": "Boardwalk",
+      "x": 6
+    },
+    {
+      "id": "boardwalk_bench",
+      "place": "Boardwalk",
+      "x": -12
+    },
+    {
+      "id": "beach",
+      "place": "Beach",
       "x": 0
     },
     {

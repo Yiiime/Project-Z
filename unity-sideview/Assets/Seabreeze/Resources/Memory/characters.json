@@ -11,7 +11,13 @@
       "x": 3.4,
       "color": "#C5AFD9",
       "portrait": "Memory/Portraits/ZFinal-v03",
-      "motion": "Art/CastMotion/z"
+      "motion": "Art/CastMotion/z",
+      "dailySchedule": [
+        { "period": "Morning", "place": "ZHome", "locationId": "z_home", "x": -1.5, "activity": "在家整理歌单与白天的想法" },
+        { "period": "Afternoon", "place": "Street", "locationId": "public_middle", "x": 3.4, "activity": "在公共街花店与咖啡店附近散步" },
+        { "period": "Evening", "place": "Boardwalk", "locationId": "boardwalk_bench", "x": -8.5, "activity": "在海滨木栈道吹晚风看夕阳" },
+        { "period": "Night", "place": "ZHome", "locationId": "z_home", "x": 1.2, "activity": "回到家中准备直播与休息" }
+      ]
     },
     {
       "id": "liyuan",
@@ -23,7 +29,13 @@
       "x": -4,
       "color": "#97BCCB",
       "portrait": "Memory/Portraits/Liyuan",
-      "motion": "Art/CastMotion/liyuan"
+      "motion": "Art/CastMotion/liyuan",
+      "dailySchedule": [
+        { "period": "Morning", "place": "CabinInterior", "locationId": "liyuan_home", "x": -1.2, "activity": "在森林木屋整理旧海岛地图" },
+        { "period": "Afternoon", "place": "ForestCabin", "locationId": "liyuan_home", "x": -3.5, "activity": "在木屋外林间观察植被与风向" },
+        { "period": "Evening", "place": "Summit", "locationId": "hilltop_platform", "x": -2.0, "activity": "在山顶观景台远眺海岸线" },
+        { "period": "Night", "place": "CabinInterior", "locationId": "liyuan_home", "x": 1.2, "activity": "回到森林小屋独处休息" }
+      ]
     },
     {
       "id": "liting",
@@ -35,7 +47,13 @@
       "x": -2,
       "color": "#A8CFAD",
       "portrait": "Memory/Portraits/Liting",
-      "motion": "Art/CastMotion/liting"
+      "motion": "Art/CastMotion/liting",
+      "dailySchedule": [
+        { "period": "Morning", "place": "Cafe", "locationId": "cafe", "x": -2.0, "activity": "在咖啡店烘豆、冲煮早间咖啡" },
+        { "period": "Afternoon", "place": "Cafe", "locationId": "cafe", "x": 1.4, "activity": "照看咖啡店吧台并擦拭旧设备" },
+        { "period": "Evening", "place": "Seafront", "locationId": "seafront_rest", "x": -2.5, "activity": "傍晚收店后在海滨休息区透气" },
+        { "period": "Night", "place": "LiTingHome", "locationId": "liting_home", "x": 0.5, "activity": "回到居民街家中听旧卡带休息" }
+      ]
     },
     {
       "id": "axing",
@@ -47,7 +65,13 @@
       "x": 2,
       "color": "#9FD8CA",
       "portrait": "Memory/Portraits/Axing",
-      "motion": "Art/CastMotion/axing"
+      "motion": "Art/CastMotion/axing",
+      "dailySchedule": [
+        { "period": "Morning", "place": "ResearchInterior", "locationId": "axing_lab", "x": -1.5, "activity": "在研究所室内检修仪器与备用电源" },
+        { "period": "Afternoon", "place": "Harbor", "locationId": "dock", "x": -3.0, "activity": "下山到码头例行巡检线路设备" },
+        { "period": "Evening", "place": "Research", "locationId": "axing_lab", "x": 1.5, "activity": "在山顶研究所外检查户外设施" },
+        { "period": "Night", "place": "ResearchInterior", "locationId": "axing_lab", "x": 1.2, "activity": "在研究所整理维护日志并休息" }
+      ]
     },
     {
       "id": "zhengyi",
@@ -59,7 +83,13 @@
       "locationId": "visitor_center",
       "x": 12,
       "color": "#91BFE2",
-      "portrait": "Memory/Portraits/Zhengyi"
+      "portrait": "Memory/Portraits/Zhengyi",
+      "dailySchedule": [
+        { "period": "Morning", "place": "VisitorCenter", "locationId": "visitor_center", "x": -1.0, "activity": "在游客中心值班并核对岛上登记" },
+        { "period": "Afternoon", "place": "Square", "locationId": "ancient_tree_square", "x": -2.8, "activity": "巡逻至市民广场留意邻里动向" },
+        { "period": "Evening", "place": "Street", "locationId": "main_street", "x": 11.5, "activity": "傍晚沿公共街例行巡查" },
+        { "period": "Night", "place": "BarInterior", "locationId": "sea_breeze_bar", "x": 2.0, "activity": "下班后在海风酒吧吃宵夜放松" }
+      ]
     },
     {
       "id": "xiaoxiaoqing",
@@ -72,7 +102,13 @@
       "color": "#EDA6B4",
       "portrait": "Memory/Portraits/Qingye",
       "dialogueCharactersPerSecond": 13,
-      "motion": "Art/CastMotion/xiaoxiaoqing"
+      "motion": "Art/CastMotion/xiaoxiaoqing",
+      "dailySchedule": [
+        { "period": "Morning", "place": "FlowerShop", "locationId": "flower_shop", "x": -1.2, "activity": "在花店修剪花枝、准备当日花材" },
+        { "period": "Afternoon", "place": "Street", "locationId": "corner_garden", "x": -10.0, "activity": "在街角花园照料户外花圃" },
+        { "period": "Evening", "place": "FlowerShop", "locationId": "flower_shop", "x": 1.0, "activity": "在花店核对花单与收尾养护" },
+        { "period": "Night", "place": "ZiqingHome", "locationId": "xiaoxiaoqing_home", "x": -1.0, "activity": "回到居民街家中休息" }
+      ]
     },
     {
       "id": "linxu",
@@ -84,7 +120,13 @@
       "x": 6,
       "color": "#E4B972",
       "portrait": "Memory/Portraits/Liuyang",
-      "motion": "Art/CastMotion/linxu"
+      "motion": "Art/CastMotion/linxu",
+      "dailySchedule": [
+        { "period": "Morning", "place": "Harbor", "locationId": "dock", "x": -10.5, "activity": "在码头检查船况、缆绳与潮汐" },
+        { "period": "Afternoon", "place": "Harbor", "locationId": "dock", "x": -6.0, "activity": "在码头清点物资与船上补给" },
+        { "period": "Evening", "place": "BarInterior", "locationId": "sea_breeze_bar", "x": -1.8, "activity": "收工后在海风酒吧歇脚" },
+        { "period": "Night", "place": "CaptainHome", "locationId": "linxu_home", "x": -0.8, "activity": "回到居民街西端家中休息" }
+      ]
     },
     {
       "id": "zhou_bobo",
@@ -97,7 +139,13 @@
       "color": "#C5AFD9",
       "portrait": "Memory/Portraits/ZhouboDaily",
       "previewPortrait": "Memory/Portraits/ZhouboFinal-v03",
-      "motion": "Art/CastMotion/zhou_bobo"
+      "motion": "Art/CastMotion/zhou_bobo",
+      "dailySchedule": [
+        { "period": "Morning", "place": "PhotoStudio", "locationId": "photo_studio", "x": -1.2, "activity": "在照相馆整理相框与显影设备" },
+        { "period": "Afternoon", "place": "PhotoStudio", "locationId": "photo_studio", "x": 1.5, "activity": "在照相馆看店接待拍照与冲印" },
+        { "period": "Evening", "place": "Square", "locationId": "ancient_tree_square", "x": 3.2, "activity": "傍晚到市民广场散步打听近况" },
+        { "period": "Night", "place": "ZhouHome", "locationId": "zhou_bobo_home", "x": 0.0, "activity": "回到居民街东端家中整理记录" }
+      ]
     }
   ]
 }

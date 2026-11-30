@@ -173,6 +173,7 @@ namespace Seabreeze
             Release(work,reason);running.Remove(work.id);completed.Add(work.id);
             if(success)work.actor?.Movement?.RebaseIdleArea();
             memory.Append(new MemoryEvent{kind="action_result",actionId=work.id,succeeded=success,locationId=success?work.target:memory.Location(work.actor),reasonCode=reason,text=success?"已与实际移动回执确认到达目的地。":"移动未完成（"+reason+"），需要重新选择或说明情况。"});
+            if(success&&work.escort&&!(session.FirstDay?.Active??false))session.Clock.AdvanceForActivity("与"+SevenCharacterCatalog.Name(work.actorId)+"同行抵达目的地");
         }
         public void ResetTimeline(){foreach(var work in running.Values)Release(work,"timeline_reset");running.Clear();completed.Clear();checkpoint=null;cached=null;}
         void OnDestroy(){ResetTimeline();}

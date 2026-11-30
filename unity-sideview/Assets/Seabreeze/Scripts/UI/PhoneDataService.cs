@@ -238,7 +238,8 @@ namespace Seabreeze
             try
             {
                 var parsed = JObject.Parse(text);
-                if (Integer(parsed["version"]) != 2 || Text(parsed["worldId"]) != state.memory.worldId) return;
+                int? ver = Integer(parsed["version"]);
+                if ((ver != 2 && ver != 3) || Text(parsed["worldId"]) != state.memory.worldId) return;
                 if (!(parsed["world"] is JObject world) || Integer(world["epoch"]) == null || Number(world["hour"]) == null
                     || !(parsed["records"] is JObject records) || !(records["event"] is JArray)
                     || !(parsed["tasks"] is JObject taskState) || !(taskState["state"] is JArray)) return;
@@ -254,19 +255,64 @@ namespace Seabreeze
         void BuildMessages()
         {
             messages.Clear();
-            if (session.Story == null) return;
-            foreach (string raw in session.Story.PhoneMessages)
+            if (session.Story != null)
             {
-                if (string.IsNullOrWhiteSpace(raw)) continue;
-                int split = raw.IndexOf('\n');
-                string title = split < 0 ? "小岛通讯" : raw.Substring(0, split).Trim();
-                string text = split < 0 ? raw : raw.Substring(split + 1).Trim();
-                string id = "notice_" + StableId(raw);
-                messages.Add(new PhoneMessage
+                foreach (string raw in session.Story.PhoneMessages)
                 {
-                    Id = id, ThreadId = "system_" + StableId(title), SenderId = "system", Title = title,
-                    Text = text, TaskId = "", DateLabel = "小岛公告", IsRead = state.phone.readMessageIds.Contains(id)
-                });
+                    if (string.IsNullOrWhiteSpace(raw)) continue;
+                    int split = raw.IndexOf('\n');
+                    string title = split < 0 ? "小岛通讯" : raw.Substring(0, split).Trim();
+                    string text = split < 0 ? raw : raw.Substring(split + 1).Trim();
+                    string id = "notice_" + StableId(raw);
+                    messages.Add(new PhoneMessage
+                    {
+                        Id = id, ThreadId = "system_" + StableId(title), SenderId = "system", Title = title,
+                        Text = text, TaskId = "", DateLabel = "小岛公告", IsRead = state.phone.readMessageIds.Contains(id)
+                    });
+                }
+            }
+            var outreach = (checkpoint?["daily"]?["outreach"] ?? checkpoint?["world"]?["daily"]?["outreach"]) as JArray;
+            if (outreach != null)
+            {
+                foreach (var item in outreach.OfType<JObject>())
+                {
+                    string id = Text(item["id"]);
+                    string actorId = Text(item["actorId"]);
+                    string text = Text(item["text"]);
+                    if (string.IsNullOrWhiteSpace(id) || string.IsNullOrWhiteSpace(actorId) || string.IsNullOrWhiteSpace(text)) continue;
+                    if (SevenCharacterCatalog.Find(actorId) == null) continue;
+                    string title = Text(item["title"]);
+                    if (string.IsNullOrWhiteSpace(title)) title = SevenCharacterCatalog.Name(actorId) + "的来信";
+                    int day = Integer(item["day"]) ?? 0;
+                    int period = Integer(item["period"]) ?? 0;
+                    messages.Add(new PhoneMessage
+                    {
+                        Id = id, ThreadId = "actor_" + actorId, SenderId = actorId, Title = title,
+                        Text = text, TaskId = Text(item["taskId"]) ?? "", DateLabel = DateLabel(day, period),
+                        IsRead = state.phone.readMessageIds.Contains(id)
+                    });
+                }
+            }
+            if (state.phone?.chatExchanges != null)
+            {
+                foreach (var ex in state.phone.chatExchanges)
+                {
+                    if (ex == null || string.IsNullOrEmpty(ex.actorId)) continue;
+                    string actorName = SevenCharacterCatalog.Name(ex.actorId);
+                    string threadId = "actor_" + ex.actorId;
+                    string sentId = "chat_sent_" + ex.requestId;
+                    string replyId = "chat_reply_" + ex.requestId;
+                    messages.Add(new PhoneMessage
+                    {
+                        Id = sentId, ThreadId = threadId, SenderId = ex.actorId, Title = "发给" + actorName,
+                        Text = ex.message, TaskId = "", DateLabel = DateLabel(ex.day, ex.period), IsRead = true
+                    });
+                    messages.Add(new PhoneMessage
+                    {
+                        Id = replyId, ThreadId = threadId, SenderId = ex.actorId, Title = actorName + "的回复",
+                        Text = ex.reply, TaskId = "", DateLabel = DateLabel(ex.day, ex.period), IsRead = true
+                    });
+                }
             }
         }
 
@@ -283,7 +329,7 @@ namespace Seabreeze
                     : session.FirstDay != null ? session.FirstDay.Objective : "沿着海风，认识岛上的人。"
             };
             task.Title = string.IsNullOrEmpty(firstDay.objective) ? "小岛旅程" : firstDay.objective;
-            task.Description = complete ? "已经认识岛上的朋友，接下来每天休息四次后进入直播。" : session.FirstDay?.Objective ?? "沿着海风，认识岛上的人。";
+            task.Description = complete ? "已经认识岛上的朋友。白天在岛上自由相聚与完成委托，入夜后可在手机进入直播。" : session.FirstDay?.Objective ?? "沿着海风，认识岛上的人。";
             tasks.Insert(0, task);
             if (!TaskDataAvailable) TaskDataHint = "第一天的约定保存在这台设备上。";
             TaskDataAvailable = true;
@@ -368,7 +414,7 @@ namespace Seabreeze
                     string place = ResolvePlace(Text(e["location"]));
                     // Merely overhearing two islanders does not establish acquaintance.
                     string channel = Text(e["channel"]);
-                    bool spoken = Text(e["kind"]) == "claim" && (channel == "private_player_chat" || channel == "face_to_face");
+                    bool spoken = Text(e["kind"]) == "claim" && (channel == "private_player_chat" || channel == "face_to_face" || channel == "phone_private_chat");
                     if (spoken && speaker == "player") changed |= RecordMeeting(recipient, day, period, place, "当面交谈");
                     if (spoken && recipient == "player") changed |= RecordMeeting(speaker, day, period, place, "当面交谈");
                     // Only the host's explicit, verified story publication is a public fact.

@@ -33,20 +33,29 @@ namespace Seabreeze.Editor
                 session.State.firstDay.phase = FirstDayPhase.EveningLive;
                 string firstEvening = Guid.NewGuid().ToString();
                 Require(session.Clock.CompleteLiveSession(firstEvening), "First evening completion must be accepted");
-                Require(session.State.day == 2 && session.State.restActions == 0 && session.State.firstDay.phase == FirstDayPhase.Complete, "First evening hands off to day 2 with four unused slots");
+                Require(session.Clock.PendingNightRest && session.State.firstDay.phase == FirstDayPhase.Complete, "First evening unlocks bed rest");
+                session.State.place = nameof(PlaceId.PlayerHome);
+                Require(session.Clock.CompleteNightRest(), "Sleeping at home enters Day 2 Morning");
+                Require(session.State.day == 2 && session.Clock.Period == TimePeriod.Morning && !session.Clock.LiveReady, "First evening hands off to day 2 morning");
                 Require(!session.Clock.CompleteLiveSession(firstEvening) && session.State.day == 2, "Duplicate room completion must not advance twice");
-                Require(!session.Clock.CompleteLiveSession(Guid.NewGuid().ToString()), "A daily room cannot finish before the four rests");
-                for (int rest = 1; rest <= 4; rest++)
-                {
-                    session.Clock.Advance();
-                    Require(session.State.day == 2 && session.Clock.RestActions == rest && session.Clock.LiveReady == (rest == 4), "Rest " + rest + " keeps the day and controls live eligibility");
-                }
-                session.Clock.Advance(); Require(session.Clock.RestActions == 4 && session.State.day == 2, "Additional rest does not bypass the room");
-                Require(session.Save(), "Save completed rest slots");
+                Require(!session.Clock.CompleteLiveSession(Guid.NewGuid().ToString()), "A daily room cannot finish before Night");
+                Require(session.Clock.AdvanceForActivity("完成了码头物资整理") && session.Clock.Period == TimePeriod.Afternoon && !session.Clock.LiveReady, "Activity advances Morning to Afternoon");
+                session.Clock.Advance();
+                Require(session.Clock.Period == TimePeriod.Evening && !session.Clock.LiveReady, "Optional rest advances Afternoon to Evening");
+                session.Clock.Advance();
+                Require(session.Clock.Period == TimePeriod.Night && session.Clock.LiveReady, "Reaching Night unlocks daily broadcast");
+                session.Clock.Advance(); Require(session.Clock.Period == TimePeriod.Night && session.State.day == 2, "Additional rest at Night does not bypass the room");
+                Require(session.Save(), "Save completed night state");
                 var loaded = SaveRepository.Load();
-                Require(loaded.day == 2 && loaded.restActions == 4 && loaded.playerName == "小海" && loaded.firstDay.phase == FirstDayPhase.Complete, "Reload preserves identity and daily handoff");
+                Require(loaded.day == 2 && loaded.period == (int)TimePeriod.Night && loaded.playerName == "小海" && loaded.firstDay.phase == FirstDayPhase.Complete, "Reload preserves identity and daily handoff");
                 session.State = loaded;
-                Require(session.Clock.CompleteLiveSession(Guid.NewGuid().ToString()) && session.State.day == 3 && session.Clock.RestActions == 0, "Daily completion resets slots on day 3");
+                Require(session.Clock.CompleteLiveSession(Guid.NewGuid().ToString()) && session.Clock.PendingNightRest, "Daily broadcast unlocks sleep");
+                session.State.place = nameof(PlaceId.PlayerHome);
+                Require(session.Clock.CompleteNightRest() && session.State.day == 3 && session.Clock.Period == TimePeriod.Morning, "Sleeping enters Day 3 Morning");
+                session.State.day = 8; session.State.period = (int)TimePeriod.Night; session.Clock.Refresh();
+                Require(session.Clock.LiveReady && session.Clock.CompleteLiveSession(Guid.NewGuid().ToString()), "Unlimited multi-day supports Day 8+ broadcast");
+                session.State.place = nameof(PlaceId.PlayerHome);
+                Require(session.Clock.CompleteNightRest() && session.State.day == 9, "Unlimited multi-day advances cleanly to Day 9");
                 session.State.firstDay = FirstDayState.NewJourney(); session.State.firstDay.phase = FirstDayPhase.MeetIslanders;
                 session.State.place = nameof(PlaceId.Square);
                 Require(!firstDay.CanTravel(PlaceId.Street), "Incomplete introductions keep the square boundary");

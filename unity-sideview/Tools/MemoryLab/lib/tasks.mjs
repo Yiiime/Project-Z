@@ -23,7 +23,7 @@ export class TaskEngine {
     return this.db.prepare("SELECT payload FROM task_definitions WHERE session=?").all(world).map(row => JSON.parse(row.payload));
   }
   register(world, definition) {
-    if (!world || !definition?.dynamic || !/^welcome_[a-zA-Z0-9_]+$/.test(definition.id) ||
+    if (!world || !definition?.dynamic || !/^(welcome|daily)_[a-zA-Z0-9_]+$/.test(definition.id) ||
         definition.assignee !== "player" || !definition.steps?.length || definition.steps.length > 3 ||
         !this.catalog.actors.has(definition.owner)) throw new TurnError("实时任务定义无效");
     const old = this.db.prepare("SELECT payload FROM task_definitions WHERE session=? AND task=?").get(world, definition.id);
@@ -85,9 +85,11 @@ export class TaskEngine {
     );
   }
   options(world, actor, id) {
-    const welcomeOccupied = this.list(world).some(t => t.dynamic && ["offered", "active", "completed"].includes(t.status));
+    const all = this.list(world);
+    const welcomeOccupied = all.some(t => t.id.startsWith("welcome_") && ["offered", "active", "completed"].includes(t.status));
+    const dailyOccupied = all.some(t => t.id.startsWith("daily_") && ["offered", "active"].includes(t.status));
     return this.list(world, actor).flatMap((t) => [
-      ...(t.enabled && (!t.dynamic || !welcomeOccupied) &&
+      ...(t.enabled && (!t.dynamic || (t.id.startsWith("welcome_") ? !welcomeOccupied : !dailyOccupied)) &&
       (t.status === "available" ||
         (t.status === "declined" && this.canReoffer(world, t.id, id)))
         ? [
@@ -114,8 +116,10 @@ export class TaskEngine {
   offer(world, task, actor, recipient = "player", trigger, followup) {
     const d = this.definition(task, world),
       s = this.state(world, task);
-    if (d.dynamic && this.list(world).some(t => t.id !== task && t.dynamic && ["offered", "active", "completed"].includes(t.status)))
+    if (d.dynamic && d.id.startsWith("welcome_") && this.list(world).some(t => t.id !== task && t.id.startsWith("welcome_") && ["offered", "active", "completed"].includes(t.status)))
       throw new TurnError("只需完成一项迎新委托");
+    if (d.dynamic && d.id.startsWith("daily_") && this.list(world).some(t => t.id !== task && t.id.startsWith("daily_") && ["offered", "active"].includes(t.status)))
+      throw new TurnError("当前已有一项进行中的日常小委托");
     if (
       recipient !== "player" ||
       d.owner !== actor ||

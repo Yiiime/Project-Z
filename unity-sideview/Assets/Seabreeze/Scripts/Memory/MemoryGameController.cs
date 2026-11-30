@@ -16,13 +16,16 @@ namespace Seabreeze
         public NpcConversationCoordinator Conversations {get;private set;}
         public MemoryActionExecutor Actions {get;private set;}
         public NpcRuntimeReporter Runtimes {get;private set;}
+        public DailyLifeCoordinator Daily {get;private set;}
+        public IslandVenueDirector Venues {get;private set;}
+        public WorldTaskObserver TaskObserver {get;private set;}
         public MemoryDialogueView View {get;private set;}
         public MemoryReply LastReply {get;private set;}
         public bool LocalPortraitPreviewControls=>localPortraitPreview;
         public bool RuntimeReportingEnabled=>!changing;
         public bool ZhouboPortraitFinal {get;private set;}
         public bool PlayerChatOpen=>(Conversations!=null&&Conversations.PlayerActor!=null)||(View!=null&&(View.Closing||View.ScriptedOpen));
-        public void Initialize(GameSession s,WorldDirector w){session=s;world=w;finalZhouboPreview=Array.IndexOf(Environment.GetCommandLineArgs(),"-zhoubo-final-preview")>=0;localPortraitPreview=Array.IndexOf(Environment.GetCommandLineArgs(),"-localPortraitPreview")>=0;ZhouboPortraitFinal=finalZhouboPreview;if(s.State.memory==null)s.State.memory=new MemorySaveState();s.State.memory.Sanitize();Actions=gameObject.AddComponent<MemoryActionExecutor>();Actions.Initialize(this,s,w);Spawner=gameObject.AddComponent<SevenNpcSpawner>();Spawner.Initialize(s,w);View=gameObject.AddComponent<MemoryDialogueView>();View.Initialize(this,s,w);Client=gameObject.AddComponent<MemoryLabClient>();Client.Initialize(s);Conversations=gameObject.AddComponent<NpcConversationCoordinator>();Conversations.Initialize(this,s,w);Runtimes=gameObject.AddComponent<NpcRuntimeReporter>();Runtimes.Initialize(this,s);lastDay=s.State.day;lastPeriod=s.State.period;s.Clock.Changed+=ClockChanged;s.TravelRequested+=TravelRequested;Client.ConnectionChanged+=ConnectionChanged;}
+        public void Initialize(GameSession s,WorldDirector w){session=s;world=w;finalZhouboPreview=Array.IndexOf(Environment.GetCommandLineArgs(),"-zhoubo-final-preview")>=0;localPortraitPreview=Array.IndexOf(Environment.GetCommandLineArgs(),"-localPortraitPreview")>=0;ZhouboPortraitFinal=finalZhouboPreview;if(s.State.memory==null)s.State.memory=new MemorySaveState();s.State.memory.Sanitize();Actions=gameObject.AddComponent<MemoryActionExecutor>();Actions.Initialize(this,s,w);Venues=gameObject.AddComponent<IslandVenueDirector>();Venues.Initialize(this,s,w);TaskObserver=gameObject.AddComponent<WorldTaskObserver>();TaskObserver.Initialize(this,s,w);Spawner=gameObject.AddComponent<SevenNpcSpawner>();Spawner.Initialize(s,w);View=gameObject.AddComponent<MemoryDialogueView>();View.Initialize(this,s,w);Client=gameObject.AddComponent<MemoryLabClient>();Client.Initialize(s);Conversations=gameObject.AddComponent<NpcConversationCoordinator>();Conversations.Initialize(this,s,w);Runtimes=gameObject.AddComponent<NpcRuntimeReporter>();Runtimes.Initialize(this,s);Daily=gameObject.AddComponent<DailyLifeCoordinator>();Daily.Initialize(this,s,w);lastDay=s.State.day;lastPeriod=s.State.period;s.Clock.Changed+=ClockChanged;s.TravelRequested+=TravelRequested;Client.ConnectionChanged+=ConnectionChanged;}
         public void SetZhouboPortraitFinal(bool enabled){if(!localPortraitPreview)return;ZhouboPortraitFinal=enabled;}
         public void ResetZhouboPortraitSelection(){ZhouboPortraitFinal=false;}
         IEnumerator Start(){if(finalZhouboPreview)yield return StartFinalZhouboPreview();}
@@ -35,9 +38,10 @@ namespace Seabreeze
             while(Time.realtimeSinceStartup<deadline)
             {
                 if(session==null||!session.IsReady||world==null||world.IsTransitioning||world.Stage==null){yield return null;continue;}
-                if(world.Stage.place!=PlaceId.Street)
+                PlaceId targetZhouboPlace = Spawner != null ? Spawner.ResolveScheduledPlace("zhou_bobo") : PlaceId.Street;
+                if(world.Stage.place!=targetZhouboPlace)
                 {
-                    if(!finalZhouboPreviewTravelRequested)finalZhouboPreviewTravelRequested=world.TravelTo(PlaceId.Street, null);
+                    if(!finalZhouboPreviewTravelRequested)finalZhouboPreviewTravelRequested=world.TravelTo(targetZhouboPlace, null);
                     yield return null;continue;
                 }
                 var npc=Spawner?.Find("zhou_bobo");
@@ -65,7 +69,7 @@ namespace Seabreeze
             // a late real reply cannot re-open an old portrait state.
             if(Conversations.PlayerActor==null||Conversations.Sending)Conversations.CancelAll("连接状态变化");
         }
-        void ClockChanged(){if(changing||session.State.memory==null||lastDay==session.State.day&&lastPeriod==session.State.period)return;lastDay=session.State.day;lastPeriod=session.State.period;Conversations?.CancelAll("游戏时间变化");Append(new MemoryEvent{kind="clock"});}
+        void ClockChanged(){if(changing||session.State.memory==null||lastDay==session.State.day&&lastPeriod==session.State.period)return;lastDay=session.State.day;lastPeriod=session.State.period;Conversations?.CancelAll("游戏时间变化");Append(new MemoryEvent{kind="clock"});if(!(session.FirstDay?.Active??false)&&world?.Stage!=null&&!world.IsTransitioning){Spawner?.Reload();if(world.Stage!=null)Spawner?.PrepareStage(world.Stage);}}
         public void Append(MemoryEvent e){var state=session.State.memory;e.seq=++state.nextSeq;if(string.IsNullOrEmpty(e.id))e.id="evt_"+Guid.NewGuid().ToString("N");if(e.day==0){e.day=session.State.day;e.period=session.State.period;}state.outbox.Add(e);session.Save();}
         public static bool CanHear(Vector3 from,Vector3 to){return !Physics2D.LinecastAll(from+Vector3.up*1.5f,to+Vector3.up*1.5f,1<<8).Any(h=>h.collider!=null&&!h.collider.isTrigger&&h.collider.GetComponentInParent<NpcPresence>()==null&&h.collider.GetComponentInParent<PlayerController>()==null);}
         public string[] Listeners(Vector3 origin,string speaker,string recipient){var ids=Spawner.Actors.Where(a=>a!=null&&a.IsPresent&&a.gameObject.scene==world.Stage.gameObject.scene&&a!=Conversations?.PlayerActor&&Vector2.Distance(a.transform.position,origin)<=MemoryRuntimeConfig.Settings.hearingDistance&&CanHear(origin,a.transform.position)).Select(a=>a.npcId).ToList();if(!ids.Contains(speaker))ids.Add(speaker);if(!ids.Contains(recipient))ids.Add(recipient);if(world.Player!=null&&Vector2.Distance(world.Player.position,origin)<=MemoryRuntimeConfig.Settings.hearingDistance&&CanHear(origin,world.Player.position))ids.Add("player");return ids.Distinct().ToArray();}
@@ -136,8 +140,8 @@ namespace Seabreeze
             };
         }
         public void BeforeSave(){if(!changing)Spawner?.CapturePositions();}
-        public void BeforeStateChange(){changing=true;Runtimes?.ResetTimeline();Conversations?.ResetTimeline();GetComponent<MemoryActionExecutor>()?.ResetTimeline();}
-        public void AfterStateChange(){if(session.State.memory==null)session.State.memory=new MemorySaveState();session.State.memory.Sanitize();changing=false;lastDay=session.State.day;lastPeriod=session.State.period;Spawner.Reload();Client.BeginWorld();View.ResetView();}
+        public void BeforeStateChange(){changing=true;Runtimes?.ResetTimeline();Conversations?.ResetTimeline();Daily?.ResetTimeline();TaskObserver?.ResetTimeline();Venues?.ClearSpawned();GetComponent<MemoryActionExecutor>()?.ResetTimeline();}
+        public void AfterStateChange(){if(session.State.memory==null)session.State.memory=new MemorySaveState();session.State.memory.Sanitize();changing=false;lastDay=session.State.day;lastPeriod=session.State.period;Spawner.Reload();Daily?.ResetTimeline();TaskObserver?.ResetTimeline();Client.BeginWorld();View.ResetView();}
         void TravelRequested(PlaceId place){if(changing)return;Spawner?.CapturePositions();Actions?.BeforeTravel(place);Conversations?.CancelAll("切换场景");View?.ResetView();}
         void OnDestroy(){if(session!=null){session.Clock.Changed-=ClockChanged;session.TravelRequested-=TravelRequested;}if(Client!=null)Client.ConnectionChanged-=ConnectionChanged;}
     }

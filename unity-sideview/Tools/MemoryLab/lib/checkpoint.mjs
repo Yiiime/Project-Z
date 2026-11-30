@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { DAILY_PLACES, DAILY_SPOT_MAP } from './daily-life.mjs';
 
 const source = JSON.parse(readFileSync(new URL('./storage-contract.schema.json', import.meta.url)));
 export function storageContract(catalog, policy) {
@@ -60,13 +61,25 @@ export function checkpointValidator(catalog, policy) {
     }
     const definitions = new Map(catalog.tasks.map(t => [t.id, t]));
     for (const task of cp.tasks.definitions || []) {
-      if (!task.dynamic || !/^welcome_[a-zA-Z0-9_]+$/.test(task.id) || definitions.has(task.id) || task.assignee !== 'player' || task.steps.length < 1 || task.steps.length > 3)
+      const isWelcome = /^welcome_[a-zA-Z0-9_]+$/.test(task.id);
+      const isDaily = /^daily_[a-zA-Z0-9_]+$/.test(task.id);
+      if (!task.dynamic || (!isWelcome && !isDaily) || definitions.has(task.id) || task.assignee !== 'player' || task.steps.length < 1 || task.steps.length > 3)
         fail('实时任务定义无效或重复');
       const seen = new Set();
       for (const [index, step] of task.steps.entries()) {
+        const validWelcomeStep = isWelcome && (
+          step.action === 'talk_to' && catalog.actors.has(step.target) && !['liyuan', task.owner].includes(step.target) ||
+          step.action === 'take_photo' && step.target === 'Square'
+        );
+        const validDailyStep = isDaily && (
+          step.action === 'talk_to' && catalog.actors.has(step.target) && step.target !== task.owner ||
+          step.action === 'take_photo' && DAILY_PLACES.has(step.target) ||
+          step.action === 'visit_place' && DAILY_PLACES.has(step.target) ||
+          step.action === 'inspect_spot' && DAILY_SPOT_MAP.has(step.target)
+        );
         if (step.id !== 'step_'+(index+1) || JSON.stringify(step.depends_on) !== JSON.stringify(index?['step_'+index]:[]) ||
             JSON.stringify(step.performed_by) !== '["player"]' || seen.has(step.action+':'+step.target) ||
-            !(step.action === 'talk_to' && catalog.actors.has(step.target) && !['liyuan',task.owner].includes(step.target) || step.action === 'take_photo' && step.target === 'Square'))
+            !(validWelcomeStep || validDailyStep))
           fail('实时任务步骤超出执行能力');
         seen.add(step.action+':'+step.target);
       }

@@ -3,7 +3,7 @@ import { canonical, TurnError } from './policy.mjs';
 
 // Durable request identity lives on the job, so response recovery also works
 // after a service restart. The in-process queue only coalesces concurrent calls.
-export function createUtteranceHandler(engine, firstDay = null) {
+export function createUtteranceHandler(engine, firstDay = null, dailyLife = null) {
   const running = new Map();
   return async function utterance(p) {
     const key = `${p.worldId}:${p.runId}:${p.actorId}`;
@@ -17,7 +17,10 @@ export function createUtteranceHandler(engine, firstDay = null) {
       if (recipient !== 'player') engine.catalog.actor(recipient);
       const isPlayer = recipient === 'player';
       if (isPlayer && w.focus?.actor !== actor) throw new TurnError('该NPC未取得玩家对话占用');
-      if (isPlayer) await firstDay?.prepareTask(world, actor, p.conversationId);
+      if (isPlayer) {
+        await firstDay?.prepareTask(world, actor, p.conversationId);
+        await dailyLife?.prepareDailyTask(world, actor, p.conversationId, p.scene);
+      }
       w = engine.world(world);
       if (!w.active || w.runId !== p.runId || isPlayer && w.focus?.actor !== actor) throw new TurnError('请求属于已取消的时间线');
       const source = engine.utteranceSource(world, actor, recipient, p.conversationId, p.sourceEventId);

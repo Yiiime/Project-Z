@@ -4,6 +4,13 @@ using System.Collections.Generic;
 using UnityEngine;
 namespace Seabreeze
 {
+    [Serializable] public sealed class SevenDailySlot
+    {
+        public string period, place, locationId, activity;
+        public float x;
+        public bool Matches(TimePeriod target) => string.Equals(period, target.ToString(), StringComparison.OrdinalIgnoreCase);
+        public PlaceId ResolvedPlace => Enum.TryParse(place, out PlaceId p) ? p : PlaceId.Street;
+    }
     [Serializable] public sealed class SevenCharacter
     {
         public string id,displayName,occupation,place,color,portrait,previewPortrait,locationId,motion;
@@ -11,8 +18,10 @@ namespace Seabreeze
         public float dialogueCharactersPerSecond;
         public float x;
         public NpcSchedule[] schedule = Array.Empty<NpcSchedule>();
+        public SevenDailySlot[] dailySchedule = Array.Empty<SevenDailySlot>();
         public PlaceId Place => Enum.TryParse(place,out PlaceId p)?p:PlaceId.Street;
         public Color Accent => ColorUtility.TryParseHtmlString(color,out var c)?c:Color.white;
+        public SevenDailySlot SlotFor(TimePeriod currentPeriod) => dailySchedule?.FirstOrDefault(s => s != null && s.Matches(currentPeriod));
     }
     [Serializable] sealed class SevenRoster { public int version; public SevenCharacter[] actors; }
     public static class SevenCharacterCatalog
