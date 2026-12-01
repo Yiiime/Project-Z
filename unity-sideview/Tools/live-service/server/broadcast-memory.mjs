@@ -50,7 +50,7 @@ function publicBinding(b) {
 
 export class BroadcastMemory {
   constructor(binding, saved) {
-    if(!binding || !/^[a-f\d]{32}$/.test(binding.runId) || !/^[a-f\d]{32}$/.test(binding.worldId) ||
+    if(!binding || !/^[a-f\d]{32}$/.test(binding.runId) || !/^(?:qv_(?:d1_)?)?[a-f\d]{32}$/.test(binding.worldId) ||
       !Number.isSafeInteger(binding.day) || binding.day<1)throw Error('invalid_memory_binding');
     this.binding=publicBinding(binding);
     this.pending=saved?.pending||[];

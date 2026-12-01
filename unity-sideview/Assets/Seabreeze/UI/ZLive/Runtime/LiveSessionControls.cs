@@ -56,7 +56,7 @@ public sealed partial class LiveFeatureController {
         retryHost.SetEnabled(!retryingHost && CanRetryHost);
         input.SetEnabled(!blocked);
         sendButton.SetEnabled(!blocked&&!sendingInput&&!string.IsNullOrWhiteSpace(input.value));
-        liveSessionLabel.text=SessionPhase=="ended"?"已结束":!connected?"连接中":SessionClosing||stopRequested?"收尾中":"• LIVE";
+        liveSessionLabel.text=SessionPhase=="ended"?"已结束":enterFailed&&!connected?"连接失败":!connected?"连接中":SessionClosing||stopRequested?"收尾中":"• LIVE";
         status.style.display=string.IsNullOrEmpty(status.text)?DisplayStyle.None:DisplayStyle.Flex;
     }
 }
