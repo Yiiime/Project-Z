@@ -17,15 +17,21 @@ namespace Seabreeze
     // Project game sessions only. The browser and the gateway own the GitHub exchange.
     public sealed class CloudGameSession : IDisposable
     {
-        public const string Origin = "https://api.litingyi.com";
-        public const string MemoryUrl = Origin + "/memory";
-        public const string LiveUrl = Origin + "/live";
+#if UNITY_WEBGL && !UNITY_EDITOR
+        public static string Origin => WebGLPlatformBridge.PublicApiBaseUrl;
+#else
+        public static string Origin => "https://api.litingyi.com";
+#endif
+        public static string MemoryUrl => Origin + "/memory";
+        public static string LiveUrl => Origin + "/live";
         public static CloudGameSession Current { get; private set; }
         public string MemberId { get; private set; }
         public string PairingCode { get; private set; }
         public string LoginUrl { get; private set; }
         public bool SignedOut { get; private set; }
+#if !UNITY_WEBGL || UNITY_EDITOR
         readonly HttpClient http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false }) { Timeout = TimeSpan.FromSeconds(20) };
+#endif
         readonly SemaphoreSlim renewal = new SemaphoreSlim(1, 1);
         readonly CancellationTokenSource lifetime = new CancellationTokenSource();
         readonly CloudRefreshStore store;
@@ -117,6 +123,8 @@ namespace Seabreeze
             if (localKit || lanKit) return (false, "本地开发（专用试玩包）");
 #endif
             return (true, "团队云端（默认）");
+#elif UNITY_WEBGL && !UNITY_EDITOR
+            return (true, "网页公开试玩");
 #else
             return (false, "本地开发（当前平台）");
 #endif
@@ -124,12 +132,14 @@ namespace Seabreeze
 
         CloudGameSession()
         {
+#if !UNITY_WEBGL || UNITY_EDITOR
             using (var sha = SHA256.Create())
             {
                 // Two checkouts or an Editor and a standalone app must not rotate the same refresh credential.
                 var slot = Application.isEditor ? Application.dataPath : Application.persistentDataPath;
                 store = new CloudRefreshStore(Base64Url(sha.ComputeHash(Encoding.UTF8.GetBytes(slot))));
             }
+#endif
         }
         public static CloudGameSession Open() => Current ?? (Current = new CloudGameSession());
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
@@ -143,6 +153,23 @@ namespace Seabreeze
         {
             var ct = lifetime.Token;
             if (SignedOut) throw new InvalidOperationException("本次登录已退出，请重新启动游戏。");
+#if UNITY_WEBGL && !UNITY_EDITOR
+            var reply = await WebGLPlatformBridge.SendJsonAsync("GET", Origin + "/public/session", null, null, 15, ct);
+            if (!reply.IsSuccess)
+            {
+                if (reply.StatusCode == 401 || reply.StatusCode == 403)
+                    throw new InvalidOperationException("请先在页面输入试玩口令后再进入小岛。");
+                if (reply.StatusCode == 429 || reply.StatusCode == 503)
+                    throw new InvalidOperationException("当前登岛人数已满，请稍后再试。");
+                throw new InvalidOperationException("无法连接公开试玩服务，请刷新页面重试。");
+            }
+            var parsed = JObject.Parse(reply.Body);
+            var guest = (string)parsed["guestId"];
+            if (string.IsNullOrEmpty(guest))
+                throw new InvalidDataException("公开试玩身份无效，请刷新页面重试。");
+            MemberId = guest;
+            return;
+#else
             refresh = store.Read();
             if (!string.IsNullOrEmpty(refresh))
             {
@@ -195,8 +222,10 @@ namespace Seabreeze
                 }
                 finally { PairingCode = LoginUrl = null; }
             }
+#endif
         }
 
+#if !UNITY_WEBGL || UNITY_EDITOR
         Task<HttpResponseMessage> Post(string path, JObject json, CancellationToken ct) =>
             PostWithToken(path, json, null, ct);
 
@@ -209,6 +238,7 @@ namespace Seabreeze
                 return await http.SendAsync(request, ct);
             }
         }
+#endif
 
         void Accept(string json, CancellationToken ct)
         {
@@ -253,6 +283,10 @@ namespace Seabreeze
         // Both callers hold renewal until the replacement refresh credential is in Keychain.
         async Task RotateAsync()
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            await Task.CompletedTask;
+            throw new PlatformNotSupportedException();
+#else
             using (var result = await Post("/auth/refresh", new JObject { ["refreshToken"] = refresh }, lifetime.Token))
             {
                 if (result.StatusCode == HttpStatusCode.Unauthorized || result.StatusCode == HttpStatusCode.Forbidden)
@@ -264,6 +298,7 @@ namespace Seabreeze
                 result.EnsureSuccessStatusCode();
                 Accept(await result.Content.ReadAsStringAsync(), lifetime.Token);
             }
+#endif
         }
 
         public async Task LogoutAsync()
@@ -272,6 +307,13 @@ namespace Seabreeze
             try
             {
                 if (SignedOut) return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+                try { await WebGLPlatformBridge.SendJsonAsync("POST", Origin + "/public/logout", "{}", null, 10, lifetime.Token); }
+                catch { }
+                access = refresh = MemberId = null;
+                SignedOut = true;
+                lifetime.Cancel();
+#else
                 // Keep the local credential if the gateway cannot confirm revocation. An offline logout can be retried.
                 if (refresh != null)
                 {
@@ -295,6 +337,7 @@ namespace Seabreeze
                 access = refresh = null;
                 SignedOut = true;
                 lifetime.Cancel();
+#endif
             }
             finally { renewal.Release(); }
         }
@@ -342,7 +385,10 @@ namespace Seabreeze
 
         public void Dispose()
         {
-            lifetime.Cancel(); http.Dispose();
+            lifetime.Cancel();
+#if !UNITY_WEBGL || UNITY_EDITOR
+            http.Dispose();
+#endif
             access = refresh = PairingCode = LoginUrl = null;
             if (ReferenceEquals(Current, this)) Current = null;
         }

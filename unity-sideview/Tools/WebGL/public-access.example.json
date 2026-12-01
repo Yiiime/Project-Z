@@ -1,0 +1,12 @@
+{
+  "enabled": true,
+  "passcodes": [
+    "MOON2026"
+  ],
+  "maxActiveGuests": 4,
+  "enterPerMinutePerIp": 10,
+  "allowedOrigins": [
+    "https://litingyi.com"
+  ],
+  "cookiePath": "/z/"
+}

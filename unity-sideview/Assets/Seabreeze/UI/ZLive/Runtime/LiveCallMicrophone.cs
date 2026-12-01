@@ -49,6 +49,18 @@ internal sealed class CallOutputReference {
 internal class CallMicrophone : IDisposable {
     readonly string device;
     protected AudioClip clip;
+#if UNITY_WEBGL && !UNITY_EDITOR
+    protected virtual int Position => -1;
+    int cursor;
+    public CallMicrophone() {
+        throw new LiveProtocolException("microphone_unavailable");
+    }
+    protected CallMicrophone(AudioClip input){clip=input;}
+    public virtual void Dispose(){
+        if(clip==null)return;
+        UnityEngine.Object.Destroy(clip);clip=null;
+    }
+#else
     protected virtual int Position => Microphone.GetPosition(device);
     int cursor;
     public CallMicrophone() {
@@ -63,6 +75,7 @@ internal class CallMicrophone : IDisposable {
         if(device!=null)Microphone.End(device);
         UnityEngine.Object.Destroy(clip);clip=null;
     }
+#endif
     public async Task<byte[]> Listen(Func<Task> frame,CallOutputReference output,Func<bool> checkEcho,Func<Task> onSpeech,CancellationToken token){
         var samples=new List<float>();
         int quiet=0,voiced=0;

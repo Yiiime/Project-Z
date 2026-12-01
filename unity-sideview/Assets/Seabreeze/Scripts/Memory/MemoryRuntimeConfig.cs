@@ -41,6 +41,9 @@ namespace Seabreeze
                 if(settings != null) return settings;
                 var asset=Resources.Load<TextAsset>("Memory/integration");
                 var resolved=asset!=null?JsonUtility.FromJson<MemorySettings>(asset.text):new MemorySettings { enabled=false };
+#if UNITY_WEBGL && !UNITY_EDITOR
+                if (CloudGameSession.Enabled) resolved.serviceUrl = CloudGameSession.MemoryUrl;
+#else
                 string[] args=Environment.GetCommandLineArgs();
                 if(Array.IndexOf(args,"-memorySmokeOutput")>=0)
                 {
@@ -54,6 +57,7 @@ namespace Seabreeze
                 else if(index>=0&&index+1<args.Length) resolved.serviceUrl=args[index+1];
 #if UNITY_EDITOR
                 else resolved.serviceUrl=EditorServiceUrl(resolved.serviceUrl);
+#endif
 #endif
                 if (!(CloudGameSession.Enabled && resolved.serviceUrl == CloudGameSession.MemoryUrl) &&
                     (!Uri.TryCreate(resolved.serviceUrl,UriKind.Absolute,out var uri)||!uri.IsLoopback||uri.Scheme!="http"))

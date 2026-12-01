@@ -11,6 +11,12 @@ namespace Seabreeze
     // This is only a browser return hint. Only the TLS claim using the original verifier authenticates.
     internal sealed class CloudLoginReturn : IDisposable
     {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        public int Port => 0;
+        public static CloudLoginReturn TryListen() => null;
+        public void BringGameForward() { }
+        public void Dispose() { }
+#else
         readonly HttpListener listener;
         public int Port { get; }
         CloudLoginReturn(HttpListener listener, int port) { this.listener = listener; Port = port; }
@@ -75,6 +81,7 @@ namespace Seabreeze
         [DllImport("/usr/lib/libobjc.A.dylib")] static extern IntPtr sel_registerName(string name);
         [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")] static extern IntPtr Send(IntPtr receiver, IntPtr selector);
         [DllImport("/usr/lib/libobjc.A.dylib", EntryPoint = "objc_msgSend")] static extern void Activate(IntPtr receiver, IntPtr selector, byte argument);
+#endif
 #endif
     }
 }

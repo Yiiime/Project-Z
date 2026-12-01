@@ -69,8 +69,13 @@ namespace Seabreeze
             target = new RenderTexture(1920,1080,0,RenderTextureFormat.ARGB32) { name="First-day film", hideFlags=HideFlags.DontSave };
             target.Create(); player.targetTexture = target; picture.texture = target;
             player.loopPointReached += EndOfFilm; player.errorReceived += FilmError;
+#if UNITY_WEBGL && !UNITY_EDITOR
+            player.source = VideoSource.Url;
+            player.url = WebGLPlatformBridge.VideoBaseUrl.TrimEnd('/') + "/" + id + ".mp4";
+#else
             player.source = VideoSource.VideoClip;
             player.clip = Resources.Load<VideoClip>("FirstDay/Video/"+id);
+#endif
             playback = StartCoroutine(PrepareFilm());
         }
 
@@ -93,7 +98,10 @@ namespace Seabreeze
         {
             failed = false; confirming = false; playbackStarted = false; CloseModal();
             if (status != null) status.gameObject.SetActive(true);
-            player.Stop(); if (player.clip == null) { ShowFailure("影片资源暂时不可用。"); yield break; } player.Prepare();
+            player.Stop();
+            bool missingSource = player.source == VideoSource.Url ? string.IsNullOrEmpty(player.url) : player.clip == null;
+            if (missingSource) { ShowFailure("影片资源暂时不可用。"); yield break; }
+            player.Prepare();
             float deadline = Time.realtimeSinceStartup + 15f;
             while (!player.isPrepared && !failed && Time.realtimeSinceStartup < deadline) yield return null;
             if (failed) yield break;
