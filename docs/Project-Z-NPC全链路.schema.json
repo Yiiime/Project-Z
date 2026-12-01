@@ -404,27 +404,27 @@
   "x-source-files": [
     {
       "path": "unity-sideview/Assets/Seabreeze/Scripts/Memory/MemoryContracts.cs",
-      "sha256": "5704921eab3f23b69707f5ce848b869f66be0608f031fe95de00b6342275ad0a"
+      "sha256": "c78e0bd03a0c3073ab1d1a30255727af4ace1e55ad9eaf25bbe50f1ed8c56755"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/server.mjs",
-      "sha256": "649abaf53bdc9d0b4aabeadb70d523c8c45e0c49fe823985b9cd1875673918ae"
+      "sha256": "cd7769f86e3461025118b1459f64bb36740e971186170f37320e8087f3683928"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/lib/engine.mjs",
-      "sha256": "15125468b93fd07ec30cb04ba6f9ca876593c9fdc36894f03bde6c2d76482ed0"
+      "sha256": "df5a032bfb8f9c6fb22a034a2bec9cab42897c59ec65292bf672b70614685abd"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/lib/policy.mjs",
-      "sha256": "7e01eceb8e3c329a445bf466b2689c23c5149942809b650723d77edb090616ad"
+      "sha256": "fcff64509f4baf75e76c6e613c0a854a52c71ba744416d6e8925f47a44dd7782"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/lib/live-room.mjs",
-      "sha256": "887427da0a361d2050efecbae4982d41cb11ba7b615016331dd6226c597cbf6d"
+      "sha256": "5e58b14f02105bcf4d9e394592a26c9dee0af2ec898a0cb47905cbefdb9c68ab"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/lib/memory.mjs",
-      "sha256": "e85ce0ada960fa9dfdca4da8cbf5a148d1ade56b75ebda60f123737a9d7c04e8"
+      "sha256": "96b19df6bf5d65d8c36bda9b4f7f3e3093b5d0ec91ebd2cfcdfe5c23ad807474"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/lib/natural-memory.mjs",
@@ -436,11 +436,11 @@
     },
     {
       "path": "unity-sideview/Tools/live-service/server/character-bridge.mjs",
-      "sha256": "8fd6cbe0c24523d49f51e825fcd4b2b0619e2a36af4b4531a97f97c4f22f3acf"
+      "sha256": "072cf6a50828c2bf667edbdc3344064a38c3fbc2ba77f9d292e74a1866534e96"
     },
     {
       "path": "unity-sideview/Tools/live-service/server/shared/worker/agent-director.js",
-      "sha256": "22ad56989bdc3b8fe5292458cde99f0a896be1e57c60579265e8e517eb7ccbf6"
+      "sha256": "f385aef90f9149991ecdbf394c2dc6d26f1058078d8927171281243a6915ce12"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/content/current/actor-registry.json",

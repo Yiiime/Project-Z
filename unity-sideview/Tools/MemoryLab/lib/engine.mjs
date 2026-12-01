@@ -34,7 +34,7 @@ export class Engine {
     this.tasks = new TaskEngine(store, catalog, (w, id) => this.event(w, id));
     this.memory = new MemoryBank(store, catalog, provider);
     this.runtime = new ActorRuntime(catalog, this.policy, provider);
-    this.decide = decide || ((c) => this.runtime.generate(c));
+    this.decide = decide || ((c, options) => this.runtime.generate(c, options));
     this.inflight = new Map();
   }
   world(id) {
@@ -886,7 +886,7 @@ export class Engine {
           : [],
       available_actions: actions,
       previous_action_result: a.previous_result,
-      reply_budget: { max_dialogue_chars: 160, deadline_ms: this.provider.team ? 30000 : 8000 },
+      reply_budget: { max_dialogue_chars: 160, deadline_ms: this.provider.team ? 30000 : 15000 },
     };
   }
   ready(world) {
@@ -909,7 +909,7 @@ export class Engine {
           (b.mode === "player" ? 0 : b.mode === "npc_message" ? 1 : 2),
       );
   }
-  async run(world, max = 1, requestedJob = null) {
+  async run(world, max = 1, requestedJob = null, runOptions = null) {
     const results = [];
     this.scan(world);
     for (let n = 0; n < max; n++) {
@@ -925,7 +925,9 @@ export class Engine {
         const context = this.context(job), w = this.world(world);
         job.context=clone(context);
         this.runs.append(w, job.actor, "decision.requested", job.id, { context });
-        const generated = await this.decide(clone(context));
+        const generated = runOptions
+          ? await this.decide(clone(context), runOptions)
+          : await this.decide(clone(context));
         const speech = speechDelivery(generated?.delivery);
         const requestedExpression =
           generated && typeof generated === "object"

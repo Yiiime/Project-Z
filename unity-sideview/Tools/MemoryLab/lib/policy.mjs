@@ -23,6 +23,18 @@ export class Policy {
     });
     this.validators = new Map();
     this.turnValidators = new WeakMap();
+    this.compiledSchemas = new Map();
+  }
+  compileCached(schema) {
+    const key = JSON.stringify(schema);
+    let fn = this.compiledSchemas.get(key);
+    if (!fn) {
+      fn = this.ajv.compile(schema);
+      if (this.compiledSchemas.size >= 128)
+        this.compiledSchemas.delete(this.compiledSchemas.keys().next().value);
+      this.compiledSchemas.set(key, fn);
+    }
+    return fn;
   }
   schema(actor, kind = "output") {
     const defs = clone(this.catalog.contract.$defs),
@@ -412,7 +424,7 @@ export class Policy {
     return info;
   }
   expandTurn(c, compact) {
-    const check = this.ajv.compile(this.modelContract(c));
+    const check = this.compileCached(this.modelContract(c));
     if (!check(compact)) throw new TurnError("角色回合契约错误：" + check.errors[0].instancePath);
     const a = c.available_actions.find(a => a.id === compact.action.option_id);
     return { dialogue: compact.dialogue, action: { action_id: a.id, type: a.type, target: a.target, parameters: clone(a.parameters), description: a.description || a.type }, info: this.expandInfo(c, compact.info) };
