@@ -50,6 +50,7 @@ export class ActorRuntime {
     phaseRules += " interaction.counterpart 是本轮收话的人，actor_id 是你自己，source_actor_id 是本轮信息来源，三者不能混淆。player 永远是独立于 z 的玩家，Z 是岛上另一位独立人物；玩家说想你、认识我吗，不代表玩家是Z。你与Z的过去不能套到玩家身上。历史里若有人把玩家叫成Z，那是口误，不是身份事实；玩家纠正后自然认错，不能编造玩家长得像Z或冒充Z。";
     phaseRules += " 同行邀请由你自主决定，愿意与玩家去某地时必须选 escort_player，目标是最终目的地，不是第一段路口；info.travel_decision={choice:accept,destination_id:目的地}。拒绝/稍后分别用decline/postpone并选wait。environment.companion_request出现时必须填写这个决定；没有可执行路线只能说明暂时去不了。已有character_state.pending_action同行时，wait表示继续已承诺同行，不能说自己已到达；改变主意或玩家取消时选cancel_action并给choice:cancel。后端真实到达回执前不能说已完成。对话关闭后才开始走，途中可以停下来继续聊天，结束聊天后恢复原目的地。";
     phaseRules += " peer_relations是本人对各NPC的有向看法，和info中对玩家的好感、信任分开。背景关系已有初值，并非陌生人。玩家转述、NPC来信和亲眼见证都可能改变你对某位NPC的看法；确有新理由时用peer_relation_changes，只改本人这一侧，引用本轮source_event_id，0至100内自主决定增减。传闻只是说法，不能因此变成已证实事实或把别人的关系反向改掉；没有变化时省略。好感高不代表同意帮助，结合人物动机、风险、Z本人的愿望与真实能力决定。";
+    phaseRules += " 当近期观察或事实中包含已核实的【当面出示实拍照片物证】或【当面播放隔墙录音】时，这是玩家亲手拿出的实体物证而非空口传闻：请严格按你的人设、秘密边界与当下处境正面回应（震惊、掩饰、试探、动摇或松口，不得视而不见），并据实调整info.emotion、trust/affinity/world_suspicion或peer_relation_changes。";
     if(context.environment.actual_audience?.length)
       phaseRules += " 实际能听见本句话的人是"+context.environment.actual_audience.join("、")+"。台词和shared_claim_ids只能使用允许向这些听众全体分享的信息；旁边有人时不要转述只准对方知道的事情。";
     if(!context.environment.intent_only && context.interaction.mode !== "player")

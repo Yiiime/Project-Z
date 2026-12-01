@@ -404,11 +404,11 @@
   "x-source-files": [
     {
       "path": "unity-sideview/Assets/Seabreeze/Scripts/Memory/MemoryContracts.cs",
-      "sha256": "5704921eab3f23b69707f5ce848b869f66be0608f031fe95de00b6342275ad0a"
+      "sha256": "570f78e4f6d2176ac5e642b4f82499abc3d96e9e397c9438763ce76236da49d7"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/server.mjs",
-      "sha256": "649abaf53bdc9d0b4aabeadb70d523c8c45e0c49fe823985b9cd1875673918ae"
+      "sha256": "8c7237b361948c164a41b6d368cfc55542d608a88c337365c94f344c74552b37"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/lib/engine.mjs",

@@ -4,7 +4,7 @@ using Newtonsoft.Json.Linq;
 namespace Seabreeze
 {
     [Serializable] public sealed class ActorAction { public string type,target,description,action_id; public JObject parameters; }
-    [Serializable] public sealed class ActorTurn { public string dialogue,expression; public ActorAction action; public JObject info; }
+    [Serializable] public sealed class ActorTurn { public string dialogue,expression,emotion; public ActorAction action; public JObject info; }
     [Serializable] public sealed class MemoryEvent
     {
         public string id,kind,conversationId,speakerId,recipientId,text,proposalId,location,locationId,title,gist,fulfilledId,channel,actionId,taskId,actorId,responderId,stepId,performerId,receiptId,messageEventId;
@@ -15,9 +15,9 @@ namespace Seabreeze
     [Serializable] public sealed class MemoryRequest
     {
         public string worldId,runId,requestId,checkpoint,actorId,recipientId,conversationId,topic,scene,locationId,channel,proposalId,taskId,stepId,receiptId,performerId,responderId,text;
-        public string playerName,place;
+        public string playerName,place,roomPlace,visitorId,hostId,reason;
         public int day,period,turn;public bool accepted,succeeded,force;
-        public string[] candidates=Array.Empty<string>(),observers=Array.Empty<string>(),reachableLocations=Array.Empty<string>(),metActors=Array.Empty<string>();
+        public string[] candidates=Array.Empty<string>(),observers=Array.Empty<string>(),reachableLocations=Array.Empty<string>(),metActors=Array.Empty<string>(),actorIds=Array.Empty<string>();
         public string[][] companionRoutes=Array.Empty<string[]>();
         public string weather,syncMode="reference-v1",sourceEventId,roomId,roomToken;public bool portable;
         public string[] walkableLocations=Array.Empty<string>();public JObject details;public MemoryEvent eventData;
@@ -43,7 +43,7 @@ namespace Seabreeze
         public string error,warning,app,mode,model,runId,requestId,actorId,targetId,reason,topic,proposalId,text,expression,checkpoint,delivery,speechError,speechWarning;
         public int seq,configurationRevision,responseRevision;
         public MemorySpeechAudio audio;
-        public ActorTurn result;public JObject state,binding,storyPlan,daily,phoneReply,pulseSummary;
+        public ActorTurn result;public JObject state,binding,storyPlan,daily,phoneReply,pulseSummary,eavesdrop,meeting;
         public string[] recalledMemoryIds=Array.Empty<string>();
         public string runtimeActorId;public int runtimeSeq;
     }

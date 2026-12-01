@@ -367,6 +367,67 @@ export class DailyLifeAgent {
     throw lastErr || new TurnError("模型生成失败");
   }
 
+  ensureIndoorMeeting(worldId) {
+    const w = this.engine.world(worldId);
+    if (!isDailyMode(w)) return null;
+    const daily = ensureDailyState(w);
+    const INDOOR_MEETINGS = [
+      // Morning (0)
+      [
+        { visitor: "zhou_bobo", host: "xiaoxiaoqing", roomPlace: "FlowerShop", locationId: "flower_shop", x: 1.4, reason: "上午顺路来花店和晴野低声核对岛上照片与来客近况" },
+        { visitor: "zhou_bobo", host: "axing", roomPlace: "ResearchInterior", locationId: "axing_lab", x: 1.5, reason: "上午上山到研究所和阿星核对昨晚信号与设备记录" },
+      ],
+      // Afternoon (1)
+      [
+        { visitor: "zhou_bobo", host: "liting", roomPlace: "Cafe", locationId: "cafe", x: 0.8, reason: "午后歇业片刻来咖啡店与李庭低声谈岛上风声" },
+      ],
+      // Evening (2)
+      [
+        { visitor: "zhou_bobo", host: "xiaoxiaoqing", roomPlace: "FlowerShop", locationId: "flower_shop", x: -1.6, reason: "傍晚来花店嘱咐晴野少向外人提起旧相册" },
+        { visitor: "zhengyi", host: "linxu", roomPlace: "BarInterior", locationId: "sea_breeze_bar", x: 1.5, reason: "傍晚执勤间隙去海风酒吧和留洋低声碰头" },
+      ],
+      // Night (3)
+      [
+        { visitor: "zhou_bobo", host: "axing", roomPlace: "ResearchInterior", locationId: "axing_lab", x: 1.5, reason: "入夜后上山到研究所与阿星检查设备并低声商议" },
+      ],
+    ];
+    const pool = INDOOR_MEETINGS[Math.max(0, Math.min(3, w.period))] || [];
+    if (!pool.length) return null;
+    const candidate = pool[w.day % pool.length];
+    const visitor = w.actors[candidate.visitor];
+    const host = w.actors[candidate.host];
+    if (!visitor || !host || visitor.pending_action || host.pending_action) return null;
+    if (w.focus?.actor === candidate.visitor || w.focus?.actor === candidate.host) return null;
+    // Skip if visitor already has an override for this slot or host is no longer in that indoor room
+    const existingVisitorOv = daily.overrides?.[candidate.visitor];
+    if (existingVisitorOv && existingVisitorOv.day === w.day && existingVisitorOv.period === w.period) return null;
+    const hostOv = daily.overrides?.[candidate.host];
+    const hostPlace =
+      hostOv && hostOv.day === w.day && hostOv.period === w.period
+        ? hostOv.place
+        : scheduledSlot(candidate.host, w.period)?.place;
+    if (hostPlace !== candidate.roomPlace) return null;
+    if (!this.catalog.map.places[candidate.locationId]) return null;
+
+    daily.overrides[candidate.visitor] = {
+      day: w.day,
+      period: w.period,
+      locationId: candidate.locationId,
+      place: candidate.roomPlace,
+      x: candidate.x,
+      reason: candidate.reason,
+      meeting: true,
+    };
+    visitor.scene = candidate.locationId;
+    visitor.agenda = { summary: candidate.reason, updatedHour: w.hour };
+    this.engine.save(w);
+    return {
+      roomPlace: candidate.roomPlace,
+      locationId: candidate.locationId,
+      actors: [candidate.host, candidate.visitor],
+    };
+  }
+
   async pulse(worldId, runId, requestId, options = {}) {
     const w0 = this.engine.world(worldId);
     if (!w0.active || w0.runId !== runId) throw new TurnError("请求属于已取消的时间线");
@@ -411,10 +472,12 @@ export class DailyLifeAgent {
         const state = ensureDailyState(latest);
         state.pulsedKey = pulseKey;
         this.engine.save(latest);
+        this.ensureIndoorMeeting(worldId);
+        const syncedState = ensureDailyState(this.engine.world(worldId));
         return {
           pulsed: true,
           pulseSummary: { forced: Boolean(options.force), updatedActors: [], movedActors: [], messagedActors: [], approachActors: [] },
-          daily: state,
+          daily: syncedState,
         };
       }
 
@@ -596,10 +659,12 @@ export class DailyLifeAgent {
       const finalDaily = ensureDailyState(finalWorld);
       finalDaily.pulsedKey = pulseKey;
       this.engine.save(finalWorld);
+      this.ensureIndoorMeeting(worldId);
+      const syncedDaily = ensureDailyState(this.engine.world(worldId));
       return {
         pulsed: true,
         pulseSummary: { forced: Boolean(options.force), updatedActors, movedActors, messagedActors, approachActors },
-        daily: finalDaily,
+        daily: syncedDaily,
       };
     })().finally(() => this.inflightPulse.delete(runKey));
 

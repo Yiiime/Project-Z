@@ -204,10 +204,10 @@ namespace Seabreeze
         }
         void BuildPhoneAlbum()
         {
-            PhoneTabs(new[]{"全部","照片","回忆","收藏"},new[]{"all","photos","memories","favorites"},"all");
+            PhoneTabs(new[]{"全部","物证","照片","回忆","收藏"},new[]{"all","evidence","photos","memories","favorites"},"all");
             var root=PhoneList();float y=ExperienceNotice(root);
             int shown=0;
-            foreach(var memory in phoneData.Memories.Where(m=>phoneRoute.Filter=="all"||(phoneRoute.Filter=="photos"&&m.IsPhoto)||(phoneRoute.Filter=="memories"&&!m.IsPhoto)||(phoneRoute.Filter=="favorites"&&phoneData.IsFavorite(m.Id))))
+            foreach(var memory in phoneData.Memories.Where(m=>phoneRoute.Filter=="all"||(phoneRoute.Filter=="evidence"&&m.IsEvidence)||(phoneRoute.Filter=="photos"&&m.IsPhoto)||(phoneRoute.Filter=="memories"&&!m.IsPhoto&&!m.IsRecording)||(phoneRoute.Filter=="favorites"&&phoneData.IsFavorite(m.Id))))
             {
                 shown++;string id=memory.Id;
                 if(memory.IsPhoto)
@@ -217,13 +217,21 @@ namespace Seabreeze
                     image.color=new Color(.08f,.12f,.18f,.6f);image.raycastTarget=false;
                     bool loaded=image.gameObject.AddComponent<PhotoImageView>().Load(memory.ThumbnailPath);
                     if(!loaded)PhoneText(photoCard.transform,24,72,288,40,"照片文件暂时无法读取",15,PhoneMuted).alignment=TextAlignmentOptions.Center;
+                    if(memory.IsEvidence)
+                    {
+                        var badge=PhoneSurface("Evidence tag",photoCard.transform,20,20,84,26,new Color(.12f,.09f,.04f,.86f),13);
+                        badge.SetBorder(new Color(.96f,.80f,.42f,.85f),1f);
+                        var bt=PhoneText(badge.transform,0,0,84,26,"★ 物证",12,new Color(.98f,.86f,.52f,1f));bt.alignment=TextAlignmentOptions.Center;
+                    }
                     var caption=PhoneText(photoCard.transform,14,197,308,30,memory.Title,18,PhoneWhite);caption.overflowMode=TextOverflowModes.Ellipsis;
-                    var date=PhoneText(photoCard.transform,14,235,308,22,MemoryMeta(memory)+(phoneData.IsFavorite(id)?" · ★":""),12,PhoneMuted);date.overflowMode=TextOverflowModes.Ellipsis;
+                    string presentedSuffix=memory.PresentedToActors!=null&&memory.PresentedToActors.Length>0?" · 已出示":"";
+                    var date=PhoneText(photoCard.transform,14,235,308,22,MemoryMeta(memory)+presentedSuffix+(phoneData.IsFavorite(id)?" · ★":""),12,PhoneMuted);date.overflowMode=TextOverflowModes.Ellipsis;
                     y+=280;continue;
                 }
                 var card=PhoneButton(root,"Memory "+id,0,y,336,126,"",()=>PhoneNavigate("memory",id));
                 FinalKitAssets.Icon(memory.IsPhoto?"album":"tasks",card.transform,TL,TL,new Vector2(16,-17),new Vector2(30,30));
-                PhoneText(card.transform,58,17,260,22,(memory.IsPhoto?"留影":memory.ActorIds.Length>0?"共同经历":"岛上见闻")+(phoneData.IsFavorite(id)?" · 已收藏":""),13,PhoneLilac);
+                string kindTag=memory.IsRecording?"隔墙录音 · 物证":memory.ActorIds.Length>0?"共同经历":"岛上见闻";
+                PhoneText(card.transform,58,17,260,22,kindTag+(phoneData.IsFavorite(id)?" · 已收藏":""),13,memory.IsRecording?new Color(.56f,.93f,.88f,1f):PhoneLilac);
                 var title=PhoneText(card.transform,16,57,304,29,memory.Title,20,PhoneWhite);title.overflowMode=TextOverflowModes.Ellipsis;
                 var meta=PhoneText(card.transform,16,94,304,20,MemoryMeta(memory),12,PhoneMuted);meta.overflowMode=TextOverflowModes.Ellipsis;
                 y+=138;
@@ -231,8 +239,8 @@ namespace Seabreeze
             if(shown==0)
             {
                 var empty=Rect("Empty album",root,TL,TL,new Vector2(0,-y),new Vector2(336,400));
-                string title=phoneRoute.Filter=="photos"?"还没有留下照片":phoneRoute.Filter=="favorites"?"想记住的，慢慢收藏":"把相遇留在这里";
-                string text=phoneRoute.Filter=="photos"?"在小岛的任何地方按 P，留下眼前的画面。输入文字时，先退出输入框再拍照。":phoneRoute.Filter=="favorites"?"打开一段回忆，点一下收藏，就能在这里再找到它。":"一次见面，一件一起完成的小事，都会让这里慢慢丰富起来。按 P 也可以拍下此刻。";
+                string title=phoneRoute.Filter=="evidence"?"还没有收集到物证":phoneRoute.Filter=="photos"?"还没有留下照片":phoneRoute.Filter=="favorites"?"想记住的，慢慢收藏":"把相遇留在这里";
+                string text=phoneRoute.Filter=="evidence"?"按 C 打开侦探取景器对准可疑线索拍摄，或靠近有交谈声的墙边按 Q 偷听录音。收集后可在对话中点击相册图标出示给岛民。":phoneRoute.Filter=="photos"?"在小岛的任何地方按 P 拍照，或按 C 打开取景器锁定线索。":phoneRoute.Filter=="favorites"?"打开一段回忆，点一下收藏，就能在这里再找到它。":"一次见面，一件一起完成的小事，都会让这里慢慢丰富起来。按 P 或 C 也可以拍下此刻。";
                 y+=PhoneEmpty(empty,title,text,"album");
                 if(phoneRoute.Filter=="photos")y=PhonePersonLink(root,y,"zhou_bobo");
             }
@@ -271,7 +279,17 @@ namespace Seabreeze
                 PhoneText(banner.transform,66,24,250,26,memory.IsPhoto?"照片暂时无法读取":memory.ActorIds.Length>0?"共同经历 · 文字记录":"岛上见闻 · 文字记录",16,PhoneLilac);y=96;
             }
             y=PhoneParagraph(root,y,memory.Title,25);y=PhoneParagraph(root,y+8,MemoryMeta(memory),12,PhoneMuted);
-            y=PhoneParagraph(root,y+22,memory.Text,17);y+=24;
+            if(memory.IsEvidence)
+            {
+                string tagLine=memory.IsRecording?"[隔墙录音] 可在对话中点击相册图标引用质询":"★ 物理取证照片 · 可在对话中点击相册图标直接出示给岛民";
+                y=PhoneParagraph(root,y+10,tagLine,13,memory.IsRecording?new Color(.56f,.93f,.88f,1f):new Color(.98f,.84f,.48f,1f));
+                if(memory.PresentedToActors!=null&&memory.PresentedToActors.Length>0)
+                {
+                    string shownTo=string.Join("、",memory.PresentedToActors.Select(PersonName));
+                    y=PhoneParagraph(root,y+6,"已当面出示给："+shownTo,13,PhoneMuted);
+                }
+            }
+            y=PhoneParagraph(root,y+18,memory.Text,17);y+=24;
             if(memory.ActorIds.Length>0){y=PhoneParagraph(root,y,"相关的人",13,PhoneMuted)+12;foreach(string id in memory.ActorIds)y=PhonePersonLink(root,y,id);}
             bool saved=phoneData.IsFavorite(memory.Id);
             PhoneButton(root,"Favorite memory",0,y+8,336,48,saved?"★ 已收藏 · 点击取消":"收藏这段回忆",()=>{RememberPhoneScroll();phoneData.ToggleFavorite(memory.Id);},16,saved);

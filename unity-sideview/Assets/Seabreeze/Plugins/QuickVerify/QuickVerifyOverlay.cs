@@ -467,13 +467,41 @@ namespace Seabreeze.QuickVerify
                 () => { td?.SetDebugOverride(0.95f); RebuildTabContent(); }, 13.5f, Mathf.Approximately(curOvr, 0.95f) ? new Color(0.58f, 0.18f, 0.24f, 0.96f) : BtnBg);
             y += 44f;
 
-            MakeBtn("Pulse Glitch", bodyContent, new Vector2(8f, -y), new Vector2(w3, 36f), "⚡ 扫描线故障",
+            MakeBtn("Pulse Glitch", bodyContent, new Vector2(8f, -y), new Vector2(w3, 36f), "* 扫描线故障",
                 () => td?.TriggerAnomalyPulse(0.85f, AnomalyPulseKind.ScanlineTear, "CH-07  //  SIGNAL TEAR"), 13.5f, AccentBg);
-            MakeBtn("Pulse Flicker", bodyContent, new Vector2(8f + w3 + 6f, -y), new Vector2(w3, 36f), "💡 摄影棚灯闪",
+            MakeBtn("Pulse Flicker", bodyContent, new Vector2(8f + w3 + 6f, -y), new Vector2(w3, 36f), "* 摄影棚灯闪",
                 () => td?.TriggerAnomalyPulse(0.90f, AnomalyPulseKind.StudioFlicker, "STAGE-DOME  //  LAMP DIP"), 13.5f, AccentBg);
-            MakeBtn("Alert +25", bodyContent, new Vector2(8f + 2 * (w3 + 6f), -y), new Vector2(w3, 36f), "⚠ 警戒 +25",
+            MakeBtn("Alert +25", bodyContent, new Vector2(8f + 2 * (w3 + 6f), -y), new Vector2(w3, 36f), "! 警戒 +25",
                 () => { td?.AddCompanyAlert(25f, "X-CORP  //  ALERT +25"); RebuildTabContent(); }, 13.5f, WarnBg);
-            return y + 48f;
+            y += 48f;
+
+            y = SectionHeader(y, "★ 支柱 2 · 拍照取证 & 贴墙声波偷听调试（验证真实同室 NPC）");
+            MakeBtn("Open Viewfinder", bodyContent, new Vector2(8f, -y), new Vector2(488f, 38f),
+                "[C] 打开侦探取景器（实景扫描线索框 → Space/P 咔嚓 → 对话左下角出示照片）",
+                () =>
+                {
+                    SetExpanded(false);
+                    PhotoCaptureService.Instance?.SetViewfinderOpen(true);
+                }, 14f, HighlightBg);
+            y += 44f;
+
+            MakeBtn("Stage Flower Meeting", bodyContent, new Vector2(8f, -y), new Vector2(w2, 40f),
+                "花店密谈(周伯伯+晴野) → 传至门外",
+                () =>
+                {
+                    SetExpanded(false);
+                    ctrl?.StageMeetingAndTeleportOutside(PlaceId.FlowerShop, PlaceId.Street, "xiaoxiaoqing", "zhou_bobo",
+                        "上午顺路来花店和晴野低声核对岛上照片与来客近况");
+                }, 13.5f, AccentBg);
+            MakeBtn("Stage Lab Meeting", bodyContent, new Vector2(8f + w2 + 8f, -y), new Vector2(w2, 40f),
+                "研究所密谈(周伯伯+阿星) → 传至门外",
+                () =>
+                {
+                    SetExpanded(false);
+                    ctrl?.StageMeetingAndTeleportOutside(PlaceId.ResearchInterior, PlaceId.Research, "axing", "zhou_bobo",
+                        "上山来研究所和阿星核对昨晚信号与设备异常记录");
+                }, 13.5f, AccentBg);
+            return y + 50f;
         }
 
         float BuildSettingsTab(float y)

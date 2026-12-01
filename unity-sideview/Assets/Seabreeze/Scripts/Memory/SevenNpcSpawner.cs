@@ -61,32 +61,72 @@ namespace Seabreeze
             return place;
         }
 
+        public List<string> GetActorsActuallyInPlace(PlaceId targetPlace)
+        {
+            var result = new List<string>();
+            if (session?.State?.memory == null) return result;
+            var staged = session.FirstDay?.StagedCast(targetPlace);
+            var candidates = staged ?? SevenCharacterCatalog.Actors.Where(a =>
+            {
+                if (session.Memory != null && session.Memory.Actions != null && session.Memory.Actions.UsesSavedPosition(a.id))
+                    return session.State.memory.positions.Find(p => p.actorId == a.id)?.place == targetPlace.ToString();
+                if (TryGetDailyOverride(a.id, out var ovPlace, out _))
+                    return ovPlace == targetPlace;
+                if (UseDailySchedule)
+                {
+                    ResolvePlacement(a, out var p, out _);
+                    return p == targetPlace;
+                }
+                return a.schedule != null && a.schedule.Length > 0 ? a.schedule.Any(s => s.place == targetPlace) : a.Place == targetPlace;
+            });
+            foreach (var def in candidates)
+            {
+                if (def == null) continue;
+                if (targetPlace == PlaceId.Square && session.State.day == 1 && session.State.flags.Contains("firstday_square_left_" + def.id))
+                    continue;
+                result.Add(def.id);
+            }
+            return result;
+        }
+
+        bool TryGetDailyOverride(string actorId, out PlaceId overridePlace, out float? overrideX)
+        {
+            overridePlace = PlaceId.Street;
+            overrideX = null;
+            if (session?.State?.memory == null || string.IsNullOrEmpty(session.State.memory.checkpoint)) return false;
+            try
+            {
+                var cp = JObject.Parse(session.State.memory.checkpoint);
+                var ov = (cp["daily"]?["overrides"]?[actorId] ?? cp["world"]?["daily"]?["overrides"]?[actorId]) as JObject;
+                if (ov != null && (int?)ov["day"] == session.State.day && (int?)ov["period"] == session.State.period &&
+                    System.Enum.TryParse((string)ov["place"], out overridePlace))
+                {
+                    overrideX = (float?)ov["x"];
+                    return true;
+                }
+            }
+            catch { }
+            return false;
+        }
+
         void ResolvePlacement(SevenCharacter definition, out PlaceId targetPlace, out float targetX)
         {
             targetPlace = definition.Place;
             targetX = definition.x;
-            if (!UseDailySchedule || session?.State == null) return;
-            var slot = definition.SlotFor(session.Clock.Period);
-            if (slot != null)
+            if (session?.State == null) return;
+            if (UseDailySchedule)
             {
-                targetPlace = slot.ResolvedPlace;
-                targetX = slot.x;
-            }
-            string cpText = session.State.memory?.checkpoint;
-            if (!string.IsNullOrEmpty(cpText))
-            {
-                try
+                var slot = definition.SlotFor(session.Clock.Period);
+                if (slot != null)
                 {
-                    var cp = JObject.Parse(cpText);
-                    var ov = (cp["daily"]?["overrides"]?[definition.id] ?? cp["world"]?["daily"]?["overrides"]?[definition.id]) as JObject;
-                    if (ov != null && (int?)ov["day"] == session.State.day && (int?)ov["period"] == session.State.period &&
-                        System.Enum.TryParse((string)ov["place"], out PlaceId overridePlace))
-                    {
-                        targetPlace = overridePlace;
-                        targetX = (float?)ov["x"] ?? targetX;
-                    }
+                    targetPlace = slot.ResolvedPlace;
+                    targetX = slot.x;
                 }
-                catch { }
+            }
+            if (TryGetDailyOverride(definition.id, out var overridePlace, out var overrideX))
+            {
+                targetPlace = overridePlace;
+                targetX = overrideX ?? targetX;
             }
         }
 
@@ -97,6 +137,8 @@ namespace Seabreeze
             foreach(var definition in staged??SevenCharacterCatalog.Actors.Where(a=>{
                 if (session.Memory.Actions.UsesSavedPosition(a.id))
                     return session.State.memory.positions.Find(p=>p.actorId==a.id)?.place==stage.place.ToString();
+                if (TryGetDailyOverride(a.id, out var ovPlace, out _))
+                    return ovPlace == stage.place;
                 if (UseDailySchedule) { ResolvePlacement(a, out var targetPlace, out _); return targetPlace == stage.place; }
                 return a.schedule!=null&&a.schedule.Length>0?a.schedule.Any(s=>s.place==stage.place):a.Place==stage.place;
             }))

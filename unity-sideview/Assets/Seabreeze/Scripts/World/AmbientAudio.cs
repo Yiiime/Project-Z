@@ -9,9 +9,10 @@ namespace Seabreeze
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         static void ResetStatics() { Instance = null; }
 
-        AudioSource ocean, steps, studioHum, staticBurst, reactionCue;
+        AudioSource ocean, steps, studioHum, staticBurst, reactionCue, shutterCue, wallMurmur;
         AudioClip[] reactionClips;
-        float foot;
+        AudioClip shutterClip, evidenceChimeClip, murmurTickClip;
+        float foot, wallMurmurTarget;
 
         public void Initialize()
         {
@@ -51,11 +52,51 @@ namespace Seabreeze
                 MakeReactionClip(4), // Challenge: crisp wooden double-tap
                 MakeReactionClip(5), // Shock: tight low pulse + breath shimmer
             };
+
+            shutterCue = gameObject.AddComponent<AudioSource>();
+            shutterCue.playOnAwake = false;
+            shutterClip = MakeCameraShutter();
+            evidenceChimeClip = MakeEvidenceLockChime();
+            murmurTickClip = MakeMurmurTick();
+
+            // Muffled through-wall voice murmur loop (silent unless near an occupied room wall)
+            wallMurmur = gameObject.AddComponent<AudioSource>();
+            wallMurmur.clip = MakeWallMurmurLoop();
+            wallMurmur.loop = true;
+            wallMurmur.volume = 0f;
+            wallMurmur.Play();
         }
 
         void OnDestroy()
         {
             if (Instance == this) Instance = null;
+        }
+
+        public void PlayCameraShutter(bool isEvidence)
+        {
+            if (shutterCue == null) return;
+            if (shutterClip != null)
+            {
+                shutterCue.pitch = Random.Range(0.97f, 1.04f);
+                shutterCue.PlayOneShot(shutterClip, 0.22f);
+            }
+            if (isEvidence && evidenceChimeClip != null)
+            {
+                shutterCue.pitch = 1f;
+                shutterCue.PlayOneShot(evidenceChimeClip, 0.14f);
+            }
+        }
+
+        public void SetWallMurmur(float normalizedProximity)
+        {
+            wallMurmurTarget = Mathf.Clamp01(normalizedProximity);
+        }
+
+        public void PlayMurmurTick(float pitch = 1f)
+        {
+            if (shutterCue == null || murmurTickClip == null) return;
+            shutterCue.pitch = Mathf.Clamp(pitch, 0.72f, 1.35f);
+            shutterCue.PlayOneShot(murmurTickClip, 0.11f);
         }
 
         public void PlayStaticBurst(float power, AnomalyPulseKind kind)
@@ -96,6 +137,14 @@ namespace Seabreeze
                     !(GameSession.Instance.FirstDay?.FilmActive ?? false);
                 float humTarget = active ? Mathf.Clamp01(Mathf.InverseLerp(0.18f, 1f, tension)) * 0.062f + flicker * 0.028f : 0f;
                 studioHum.volume = Mathf.Lerp(studioHum.volume, humTarget, Time.unscaledDeltaTime * 3.5f);
+            }
+
+            if (wallMurmur != null)
+            {
+                bool active = !GameSession.Instance.IsAtTitle && !NativeLiveHost.IsActive &&
+                    !(GameSession.Instance.FirstDay?.FilmActive ?? false);
+                float murmurVol = active ? wallMurmurTarget * 0.115f : 0f;
+                wallMurmur.volume = Mathf.Lerp(wallMurmur.volume, murmurVol, Time.unscaledDeltaTime * 5f);
             }
 
             var w = WorldDirector.Instance;
@@ -240,6 +289,89 @@ namespace Seabreeze
                 data[i] = Mathf.Clamp(sample, -1f, 1f);
             }
             var c = AudioClip.Create("Micro reaction cue " + variant, n, 1, rate, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        static AudioClip MakeCameraShutter()
+        {
+            int rate = 22050, n = (int)(rate * 0.11f);
+            float[] data = new float[n];
+            var rng = new System.Random(911);
+            float prev = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float u = (float)i / n;
+                float t = (float)i / rate;
+                float w = (float)rng.NextDouble() * 2f - 1f;
+                float hp = w - prev * 0.72f;
+                prev = w;
+                float click1 = Mathf.Exp(-u * 38f);
+                float click2 = u > 0.36f ? Mathf.Exp(-(u - 0.36f) * 32f) * 0.75f : 0f;
+                float mech = Mathf.Sin(2f * Mathf.PI * 1450f * t) * 0.25f * (click1 + click2);
+                data[i] = Mathf.Clamp((hp * 0.65f * (click1 + click2) + mech), -1f, 1f);
+            }
+            var c = AudioClip.Create("Camera mechanical shutter", n, 1, rate, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        static AudioClip MakeEvidenceLockChime()
+        {
+            int rate = 22050, n = (int)(rate * 0.24f);
+            float[] data = new float[n];
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / rate;
+                float u = (float)i / n;
+                float note1 = Mathf.Sin(2f * Mathf.PI * 660f * t) * Mathf.Exp(-u * 7f) * 0.45f;
+                float note2 = u > 0.22f ? Mathf.Sin(2f * Mathf.PI * 990f * t) * Mathf.Exp(-(u - 0.22f) * 6.5f) * 0.45f : 0f;
+                data[i] = Mathf.Clamp(note1 + note2, -1f, 1f);
+            }
+            var c = AudioClip.Create("Evidence capture chime", n, 1, rate, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        static AudioClip MakeWallMurmurLoop()
+        {
+            int rate = 22050, n = rate * 4;
+            float[] data = new float[n];
+            var rng = new System.Random(523);
+            float lp1 = 0f, lp2 = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / rate;
+                // Two muffled low-pass formant bands simulating voices heard through a wooden/plaster wall
+                float cadenceA = Mathf.Max(0f, Mathf.Sin(2f * Mathf.PI * 1.15f * t) * Mathf.Sin(2f * Mathf.PI * 3.7f * t));
+                float cadenceB = Mathf.Max(0f, Mathf.Sin(2f * Mathf.PI * 0.85f * t + 2.2f) * Mathf.Sin(2f * Mathf.PI * 2.9f * t));
+                float voiceA = Mathf.Sin(2f * Mathf.PI * (145f + 22f * Mathf.Sin(t * 5.2f)) * t) * cadenceA;
+                float voiceB = Mathf.Sin(2f * Mathf.PI * (205f + 26f * Mathf.Sin(t * 4.1f + 1.3f)) * t) * cadenceB * 0.78f;
+                float raw = (float)rng.NextDouble() * 2f - 1f;
+                lp1 = lp1 * 0.94f + (voiceA + voiceB + raw * 0.14f) * 0.06f;
+                lp2 = lp2 * 0.91f + lp1 * 0.09f;
+                data[i] = Mathf.Clamp(lp2 * 4.2f, -1f, 1f);
+            }
+            var c = AudioClip.Create("Muffled through-wall murmur", n, 1, rate, false);
+            c.SetData(data, 0);
+            return c;
+        }
+
+        static AudioClip MakeMurmurTick()
+        {
+            int rate = 22050, n = (int)(rate * 0.12f);
+            float[] data = new float[n];
+            float lp = 0f;
+            for (int i = 0; i < n; i++)
+            {
+                float t = (float)i / rate;
+                float u = (float)i / n;
+                float env = Mathf.Sin(Mathf.PI * u) * Mathf.Exp(-u * 3f);
+                float tone = Mathf.Sin(2f * Mathf.PI * 185f * t) * 0.6f + Mathf.Sin(2f * Mathf.PI * 290f * t) * 0.35f;
+                lp = lp * 0.86f + tone * 0.14f;
+                data[i] = Mathf.Clamp(lp * env * 2.4f, -1f, 1f);
+            }
+            var c = AudioClip.Create("Through-wall voice cadence tick", n, 1, rate, false);
             c.SetData(data, 0);
             return c;
         }

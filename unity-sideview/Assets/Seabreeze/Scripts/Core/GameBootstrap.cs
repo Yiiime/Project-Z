@@ -46,6 +46,7 @@ namespace Seabreeze
             gameObject.AddComponent<WorldTensionDirector>().Initialize(session);
             gameObject.AddComponent<WorldGlitchOverlay>().Initialize(session);
             gameObject.AddComponent<PhotoCaptureService>().Initialize(session);
+            gameObject.AddComponent<WallEavesdropController>().Initialize(session);
             session.FirstDay = gameObject.AddComponent<FirstDayDirector>();
             session.FirstDay.Initialize(session, world);
             if (smokeRun)
