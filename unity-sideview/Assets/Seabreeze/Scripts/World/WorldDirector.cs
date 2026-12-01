@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.Rendering.Universal;
 using UnityEngine.SceneManagement;
 using UnityEngine.UI;
 
@@ -74,6 +75,8 @@ namespace Seabreeze
             c.backgroundColor = new Color(.06f, .12f, .23f);
             c.clearFlags = CameraClearFlags.SolidColor;
             c.tag = "MainCamera";
+            var camData = c.GetUniversalAdditionalCameraData();
+            camData.renderPostProcessing = true;
             cam.AddComponent<AudioListener>();
             Follow = cam.AddComponent<FollowCamera>();
             Follow.target = Player;

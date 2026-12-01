@@ -11,6 +11,9 @@ namespace Seabreeze
         Light2D ambient;
         SpriteRenderer wash;
         TimeOfDayMapArtwork artwork;
+        Color baseAmbientColor = Color.white;
+        float baseAmbientIntensity = 1f;
+        static readonly Color StudioCold = new Color(.78f, .90f, 1f, 1f);
         void Start()
         {
             var stage=GetComponent<WorldScene>();
@@ -28,8 +31,26 @@ namespace Seabreeze
             if(indoor)period=Mathf.Min(period,2);
             Color[] colors={new Color(.55f,.76f,1,.02f),new Color(1,.76f,.48f,.045f),new Color(.32f,.23f,.49f,.13f),new Color(.035f,.07f,.20f,.48f)};
             // Square has no separate deep-night asset: shade its authored evening map.
-            wash.color=hasArtwork&&period!=3?Color.clear:colors[period];ambient.intensity=1;
-            ambient.color=period==3?new Color(.64f,.72f,1):Color.white;
+            wash.color=hasArtwork&&period!=3?Color.clear:colors[period];
+            baseAmbientIntensity=1f;
+            baseAmbientColor=period==3?new Color(.64f,.72f,1):Color.white;
+            ambient.intensity=baseAmbientIntensity;
+            ambient.color=baseAmbientColor;
+        }
+        void LateUpdate()
+        {
+            if(ambient==null)return;
+            var td=WorldTensionDirector.Instance;
+            float flicker=td!=null?td.StudioFlickerFactor:0f;
+            if(flicker<=.001f)
+            {
+                if(ambient.intensity!=baseAmbientIntensity)ambient.intensity=baseAmbientIntensity;
+                if(ambient.color!=baseAmbientColor)ambient.color=baseAmbientColor;
+                return;
+            }
+            float strobe=.5f+.5f*Mathf.Sin(Time.unscaledTime*76f);
+            ambient.intensity=Mathf.Clamp(baseAmbientIntensity*(1f-flicker*(.12f+.14f*strobe)),.55f,1.1f);
+            ambient.color=Color.Lerp(baseAmbientColor,StudioCold,flicker*.42f);
         }
         void OnDestroy()
         {

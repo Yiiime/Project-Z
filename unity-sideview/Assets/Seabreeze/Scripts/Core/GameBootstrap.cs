@@ -43,6 +43,8 @@ namespace Seabreeze
             gameObject.AddComponent<MusicDirector>().Initialize(session);
             ui.Initialize();
             gameObject.AddComponent<AmbientAudio>().Initialize();
+            gameObject.AddComponent<WorldTensionDirector>().Initialize(session);
+            gameObject.AddComponent<WorldGlitchOverlay>().Initialize(session);
             gameObject.AddComponent<PhotoCaptureService>().Initialize(session);
             session.FirstDay = gameObject.AddComponent<FirstDayDirector>();
             session.FirstDay.Initialize(session, world);

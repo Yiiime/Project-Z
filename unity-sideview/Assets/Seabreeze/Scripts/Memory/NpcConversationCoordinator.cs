@@ -163,7 +163,10 @@ namespace Seabreeze
             var c=player;if(c==null||c.sending||!memory.Client.CanQueuePlayerInput||string.IsNullOrWhiteSpace(message))return;
             ReportIntroduction();
             memory.Client.StopSpeech();
-            c.playerTurns++; c.sending=true;c.started=Time.unscaledTime;memory.CommitLine(c.id,"player",c.first.npcId,message.Trim(),"","private_player_chat");StartCoroutine(PlayerReply(c));
+            string trimmed=message.Trim();
+            c.playerTurns++; c.sending=true;c.started=Time.unscaledTime;memory.CommitLine(c.id,"player",c.first.npcId,trimmed,"","private_player_chat");
+            memory.View?.TriggerPlayerMicroReaction(c.first.npcId,trimmed);
+            StartCoroutine(PlayerReply(c));
         }
         IEnumerator PlayerReply(Conversation c)
         {
@@ -176,9 +179,15 @@ namespace Seabreeze
             {
                 memory.ShowResult(line);
                 string dialogue=line.result?.dialogue??line.text;string expression=line.result?.expression??line.expression;
+                string stateEmotion=(string)line.result?.info?["emotion"];
+                memory.View?.NotifyAuthoritativeReply(c.first.npcId,stateEmotion,expression);
                 if(!string.IsNullOrEmpty(dialogue)){memory.CommitLine(c.id,c.first.npcId,"player",dialogue,line.proposalId,"private_player_chat",expression);c.npcReplies++; c.lastEvidence=session.State.memory.outbox.LastOrDefault()?.id; CommittedNpcLines++;memory.View.FollowSpeech();memory.Client.Speak(line,c.id,c.first.npcId,()=>memory.View.ReadyForSpeech);}
                 else memory.Client.CommitDecision(line,c.first.npcId,new[]{c.first.npcId,"player"},request.locationId);
                 LastRecalledMemoryIds=line.recalledMemoryIds??Array.Empty<string>();
+            }
+            else
+            {
+                memory.View?.ClearMicroReaction();
             }
             c.sending=false;
         }
