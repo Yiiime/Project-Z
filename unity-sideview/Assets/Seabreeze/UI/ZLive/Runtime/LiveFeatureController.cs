@@ -14,7 +14,7 @@ public sealed partial class LiveFeatureController:MonoBehaviour {
     Label status,caption;ScrollView chat;TextField input;JObject state;
     readonly ConcurrentQueue<JObject> events=new ConcurrentQueue<JObject>();readonly ConcurrentQueue<string> connections=new ConcurrentQueue<string>();
     readonly Dictionary<string,CancellationTokenSource> running=new Dictionary<string,CancellationTokenSource>();readonly Dictionary<string,JObject> outcomes=new Dictionary<string,JObject>();readonly HashSet<string> messageIds=new HashSet<string>();
-    readonly CancellationTokenSource life=new CancellationTokenSource();readonly HashSet<TaskCompletionSource<bool>> frameWaiters=new HashSet<TaskCompletionSource<bool>>();float heartbeatAt;bool connected,locallyPaused=true,disposed,leaving;string pendingBase,pendingToken,pendingPin;string SessionKey {get {using(var sha=System.Security.Cryptography.SHA256.Create())return "ZLive.Session."+BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(pendingBase+"|"+(pendingBase==Seabreeze.CloudGameSession.LiveUrl?Seabreeze.CloudGameSession.Current?.MemberId:pendingToken)+"|"+StoryKey+(liveMemory==null?"":"|"+liveMemory.Key)+"|"+(string)characterBinding?["worldId"]+"|"+(string)characterBinding?["runId"]))).Replace("-","");}}
+    readonly CancellationTokenSource life=new CancellationTokenSource();readonly HashSet<TaskCompletionSource<bool>> frameWaiters=new HashSet<TaskCompletionSource<bool>>();float heartbeatAt;bool connected,enterFailed,locallyPaused=true,disposed,leaving;string pendingBase,pendingToken,pendingPin;string SessionKey {get {using(var sha=System.Security.Cryptography.SHA256.Create())return "ZLive.Session."+BitConverter.ToString(sha.ComputeHash(System.Text.Encoding.UTF8.GetBytes(pendingBase+"|"+(pendingBase==Seabreeze.CloudGameSession.LiveUrl?Seabreeze.CloudGameSession.Current?.MemberId:pendingToken)+"|"+StoryKey+(liveMemory==null?"":"|"+liveMemory.Key)+"|"+(string)characterBinding?["worldId"]+"|"+(string)characterBinding?["runId"]))).Replace("-","");}}
     LiveMemoryBridge liveMemory;
     public Func<Task<JObject>> BindCharacters;public Func<Task> ReleaseCharacters;JObject characterBinding;
     public bool Preloading;
@@ -35,8 +35,8 @@ public sealed partial class LiveFeatureController:MonoBehaviour {
             await ReadLocalConnection();
         }
         if(string.IsNullOrEmpty(pendingBase)){status.text="尚未连接 · 请先启动直播服务，再重新进入";Toast(status.text);return;}
-        status.text="正在连接小屋，记下今天的经历…";await Enter();status.text="";
-    }catch(OperationCanceledException)when(life.IsCancellationRequested){}catch(Exception e){Error(e);Toast("暂未进入直播 · Esc 返回后重试，今日进度已保留");}}
+        status.text="正在连接小屋，记下今天的经历…";enterFailed=false;await Enter();status.text="";
+    }catch(OperationCanceledException)when(life.IsCancellationRequested){}catch(Exception e){enterFailed=!connected;Error(e);RefreshSessionControls();Toast("暂未进入直播 · Esc 返回后重试，今日进度已保留");}}
     async Task ReadLocalConnection()
     {
         var connectionFile=Environment.GetEnvironmentVariable("Z_LIVE_CONNECTION_FILE");
@@ -122,7 +122,7 @@ public sealed partial class LiveFeatureController:MonoBehaviour {
     async void Send() {
         if(sendingInput||SessionInputBlocked)return;
         if(ChatInputComposing){Toast("请先选好汉字，再发送");return;}
-        if(transport==null){Toast("请先启动直播服务");return;}
+        if(transport==null||string.IsNullOrEmpty(transport.SessionId)){Toast("直播会话尚未建立，请返回后重试");return;}
         string draft=input.value??"",text=draft.Trim();
         if(text.Length==0){Toast("先写一句想对 Z 说的话吧");return;}
         int limit=(bool?)state?["call"]?["active"]==true?360:120;
@@ -152,7 +152,7 @@ public sealed partial class LiveFeatureController:MonoBehaviour {
         catch(Exception e){if(!disposed)Error(e);}finally{resuming=false;}
     }
     void OnApplicationFocus(bool focus){
-        if(SessionClosing||stopRequested||requestingMicrophonePermission||transport==null||disposed||leaving)return;
+        if(SessionClosing||stopRequested||requestingMicrophonePermission||transport==null||string.IsNullOrEmpty(transport.SessionId)||disposed||leaving)return;
         if(focus){_=ResumeRoom();return;}
         CancelCompanion();locallyPaused=true;audioPlayer.Pause(true);_=Observe(transport.Control("pause"));
     }
@@ -190,6 +190,7 @@ public sealed partial class LiveFeatureController:MonoBehaviour {
             case "state_conflict":case "stale_review":return "状态已更新，请稍后重试";
             case "unauthorized":return "直播连接已失效，请重新启动直播服务";
             case "invalid_request":case "invalid_input":return "请检查输入内容是否完整";
+            case "invalid_live_scene":case "invalid_memory_binding":return "存档直播标识校验未通过，请返回重试或刷新时间线";
             default:return "请检查直播服务连接，或稍后重试";
         }
     }

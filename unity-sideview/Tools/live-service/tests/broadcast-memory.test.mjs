@@ -66,3 +66,14 @@ test('a public topic Z chose to share gets a separate turn before the song',()=>
  m.recapItem=m.nextItem();m.recapSpeech='1';m.record('speech.completed',m.opening(),{speechId:'1'});
  now+=14000;assert.match(m.opening(),/还答应学一首歌.*夏夜最后的烟火/);
 });
+
+test('day-2 broadcast memory accepts canonical 32-hex and legacy QuickVerify worldIds while rejecting malformed ids',()=>{
+ const hex='c7e4c4abf0e5455d91896df43306d03f';
+ for(const worldId of [hex,'qv_'+hex,'qv_d1_'+hex]){
+  const m=new BroadcastMemory({...binding,worldId,day:2});
+  assert.equal(m.binding.worldId,worldId);
+ }
+ for(const bad of ['other','qv_short','qv_d2_'+hex,'']){
+  assert.throws(()=>new BroadcastMemory({...binding,worldId:bad,day:2}),/invalid_memory_binding/);
+ }
+});
