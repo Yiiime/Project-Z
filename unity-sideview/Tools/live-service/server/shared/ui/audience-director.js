@@ -136,7 +136,7 @@ export class AudienceDirector {
     Promise.resolve().then(() => {
       if (this.requests.get(request.payload.requestId) !== request || controller.signal.aborted) return null;
       return this.request(payload, {signal: controller.signal});
-    }).then(result => this._receive(request, result), error => {if(!request.controller.signal.aborted&&error?.code==='agent_insufficient_balance')this.nextRequestAt=Math.max(this.nextRequestAt,this.now()+60000);this._receive(request, null);});
+    }).then(result => this._receive(request, result), error => {if(!request.controller.signal.aborted&&['agent_insufficient_balance','agent_daily_limit'].includes(error?.code))this.nextRequestAt=Math.max(this.nextRequestAt,this.now()+60000);this._receive(request, null);});
   }
   async _receive(request, result) {
     if (this.requests.get(request.payload.requestId) !== request || request.token !== this.generation || request.controller.signal.aborted) return;

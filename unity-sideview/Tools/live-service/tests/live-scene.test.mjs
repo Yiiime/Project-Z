@@ -133,3 +133,11 @@ test('daily day-2 scene accepts canonical 32-hex and legacy QuickVerify worldIds
   assert.throws(()=>validateLiveScene({mode:'daily',playerName:'阿明',worldId:bad,day:2}),/invalid_live_scene/);
  }
 });
+
+test('provider_daily_limit 429 from cloud budget surfaces typed agent_daily_limit error',async()=>{
+ const providers=new Providers({DEEPSEEK_API_KEY:'test-key'},{fetch:async()=>Response.json({error:{code:'provider_daily_limit',message:'provider_daily_limit'}},{status:429})});
+ await assert.rejects(
+  providers.generate('test',{kind:'review',requestId:crypto.randomUUID(),eventId:'ev1',context:{revision:1,publicEvents:[],sessionEvents:[],waiting_messages:[],candidate:{id:'c1',role:'host',speakerId:'Z',text:'晚上好。',intent:'speak',replyTo:[],evidenceIds:[]}}}),
+  err=>err.code==='agent_daily_limit'
+ );
+});

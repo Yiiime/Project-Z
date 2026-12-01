@@ -34,9 +34,9 @@ export function createCloudProviderFetch() {
         return denied(400,'invalid_model_limit');
       value.max_tokens = Math.min(requested,maxCompletion);
       payload = JSON.stringify(value);
-      // Charge UTF-8 bytes plus chat framing and the full allowed completion up front.
-      // This deliberately overcounts most text and covers retry, background and stream calls.
-      units = {providerModelCalls:1,providerTokenUnits:Buffer.byteLength(payload) + 16 * value.messages.length + 128 + value.max_tokens};
+      // Estimate token units conservatively from UTF-8 bytes (~3 bytes/CJK char, ~4 bytes/ASCII token)
+      // plus chat framing and allowed completion, avoiding 3x-5x raw UTF-8 byte inflation on Chinese prompts.
+      units = {providerModelCalls:1,providerTokenUnits:Math.ceil(Buffer.byteLength(payload) / 3) + 16 * value.messages.length + 128 + value.max_tokens};
     } else if (endpoint === speechUrl) {
       const text = value?.req_params?.text;
       if (typeof text !== 'string' || !text.length) return denied(400,'invalid_speech_request');
