@@ -191,6 +191,8 @@ public sealed partial class LiveFeatureController:MonoBehaviour {
             case "unauthorized":return "直播连接已失效，请重新启动直播服务";
             case "invalid_request":case "invalid_input":return "请检查输入内容是否完整";
             case "invalid_live_scene":case "invalid_memory_binding":return "存档直播标识校验未通过，请返回重试或刷新时间线";
+            case "agent_daily_limit":return "今日云端模型额度已达上限，请联系维护者调整配额";
+            case "agent_provider_unavailable":return "Z 回复服务暂时不可用，请稍后重试";
             default:return "请检查直播服务连接，或稍后重试";
         }
     }

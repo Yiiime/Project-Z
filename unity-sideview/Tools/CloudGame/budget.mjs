@@ -1,14 +1,14 @@
 // Admission limits for CloudGame only. The private workers retain their provider-side policies.
 // Each entry limits one UTC day per member / across the whole game.
 const limits = {
-  generationRequests: [600, 2400],
-  providerModelCalls: [400, 1800],
-  providerTokenUnits: [2400000, 10000000],
-  providerTtsChars: [40000, 150000],
-  speechRequests: [400, 1600],
-  asrSeconds: [1800, 7200],
-  liveSeconds: [5400, 21600],
-  rooms: [12, 48],
+  generationRequests: [2000, 8000],
+  providerModelCalls: [1500, 6000],
+  providerTokenUnits: [24000000, 100000000],
+  providerTtsChars: [120000, 480000],
+  speechRequests: [1000, 4000],
+  asrSeconds: [3600, 14400],
+  liveSeconds: [14400, 57600],
+  rooms: [32, 128],
 };
 
 function quotaError(message) {
