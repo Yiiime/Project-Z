@@ -273,7 +273,8 @@ namespace Seabreeze
                     });
                 }
             }
-            var outreach = (checkpoint?["daily"]?["outreach"] ?? checkpoint?["world"]?["daily"]?["outreach"]) as JArray;
+            var daily = (checkpoint?["daily"] as JObject) ?? ((checkpoint?["world"] as JObject)?["daily"] as JObject);
+            var outreach = daily?["outreach"] as JArray;
             if (outreach != null)
             {
                 foreach (var item in outreach.OfType<JObject>())

@@ -144,7 +144,7 @@ export function createPublicServer({db, readConfig, host, identityKey, allowedHo
         if (res.destroyed) return;
         if (!auth.isActive(guest)) return json(res, 401, {error: 'passcode_required'});
         const {counts, roomToRenew} = admission(route, req.method, envelope);
-        budgets.charge(guest.id, counts, roomToRenew);
+        budgets.charge(guest.id, counts, roomToRenew, cfg.limits);
 
         monitor = setInterval(() => {
           try { if (auth.isActive(guest)) return; } catch {}
@@ -166,6 +166,7 @@ export function createPublicServer({db, readConfig, host, identityKey, allowedHo
         : error.status === status && /^[a-zA-Z0-9_]{1,64}$/.test(error.message)
           ? error.message
           : 'service_unavailable';
+      console.warn('[public-web]', status, message, req.method, req.url?.split('?')[0]);
       json(res, status, {error: message});
     }
   });
@@ -187,6 +188,16 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   function readConfig() {
     const raw = JSON.parse(fs.readFileSync(configFile, 'utf8'));
     if (!raw || typeof raw !== 'object') throw Error('invalid_public_config');
+    let limits = null;
+    if (raw.limits && typeof raw.limits === 'object' && !Array.isArray(raw.limits)) {
+      const parsed = {};
+      for (const [k, pair] of Object.entries(raw.limits)) {
+        if (Array.isArray(pair) && pair.length === 2 && Number.isInteger(pair[0]) && Number.isInteger(pair[1]) && pair[0] >= 0 && pair[1] >= 0) {
+          parsed[k] = pair;
+        }
+      }
+      if (Object.keys(parsed).length) limits = parsed;
+    }
     return {
       enabled: Boolean(raw.enabled),
       passcodes: Array.isArray(raw.passcodes) ? raw.passcodes : [],
@@ -194,6 +205,7 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       enterPerMinutePerIp: Number.isInteger(raw.enterPerMinutePerIp) ? raw.enterPerMinutePerIp : 10,
       allowedOrigins: Array.isArray(raw.allowedOrigins) && raw.allowedOrigins.length ? raw.allowedOrigins : ['https://litingyi.com'],
       cookiePath: typeof raw.cookiePath === 'string' && raw.cookiePath.startsWith('/') ? raw.cookiePath : '/z/',
+      limits,
     };
   }
   readConfig(); // Fail closed on malformed config at startup.

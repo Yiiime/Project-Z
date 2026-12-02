@@ -196,6 +196,13 @@ public sealed partial class LiveFeatureController:MonoBehaviour {
             case "invalid_request":case "invalid_input":return "请检查输入内容是否完整";
             case "invalid_live_scene":case "invalid_memory_binding":return "存档直播标识校验未通过，请返回重试或刷新时间线";
             case "agent_daily_limit":return "今日云端模型额度已达上限，请联系维护者调整配额";
+            case "public_daily_rooms_limit":return "今日公开试玩直播场次已达上限，明天再来或联系维护者调整";
+            case "public_daily_liveSeconds_limit":return "今日公开试玩直播时长已达上限，明天再来或联系维护者调整";
+            case "public_daily_generationRequests_limit":return "今日公开试玩对话次数已达上限，明天再来或联系维护者调整";
+            case "public_capacity_full":return "当前试玩通道已满员，请稍后再试";
+            case "public_rate_limited":return "请求过于频繁，请稍候片刻再试";
+            case "public_playtest_paused":return "公开试玩通道暂时维护中，请稍后再来";
+            case "passcode_required":return "试玩口令会话已失效，请刷新页面重新输入口令";
             case "agent_provider_unavailable":return "Z 回复服务暂时不可用，请稍后重试";
             default:return "请检查直播服务连接，或稍后重试";
         }

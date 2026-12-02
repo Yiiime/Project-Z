@@ -97,7 +97,8 @@ namespace Seabreeze
             try
             {
                 var cp = JObject.Parse(session.State.memory.checkpoint);
-                var ov = (cp["daily"]?["overrides"]?[actorId] ?? cp["world"]?["daily"]?["overrides"]?[actorId]) as JObject;
+                var dailyObj = (cp["daily"] as JObject) ?? ((cp["world"] as JObject)?["daily"] as JObject);
+                var ov = (dailyObj?["overrides"] as JObject)?[actorId] as JObject;
                 if (ov != null && (int?)ov["day"] == session.State.day && (int?)ov["period"] == session.State.period &&
                     System.Enum.TryParse((string)ov["place"], out overridePlace))
                 {

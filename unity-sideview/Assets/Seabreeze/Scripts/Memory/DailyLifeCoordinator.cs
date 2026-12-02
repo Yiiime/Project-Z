@@ -66,7 +66,7 @@ namespace Seabreeze
                     try
                     {
                         var cp = JObject.Parse(text);
-                        cachedDaily = (cp["daily"] ?? cp["world"]?["daily"]) as JObject;
+                        cachedDaily = (cp["daily"] as JObject) ?? ((cp["world"] as JObject)?["daily"] as JObject);
                     }
                     catch { cachedDaily = null; }
                 }

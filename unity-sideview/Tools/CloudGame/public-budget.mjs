@@ -1,11 +1,11 @@
 // Independent daily budget and active-player concurrency guard for public WebGL playtesters.
 // Keeps public traffic strictly isolated from internal team quotas and protects small host RAM.
 const defaultLimits = {
-  generationRequests: [60, 1500],
-  speechRequests: [20, 400],
+  generationRequests: [300, 3000],
+  speechRequests: [150, 1500],
   asrSeconds: [0, 0],
-  liveSeconds: [900, 10800],
-  rooms: [3, 30],
+  liveSeconds: [3600, 28800],
+  rooms: [20, 200],
 };
 
 function quotaError(message, status = 429) {
@@ -80,7 +80,7 @@ export class PublicGameBudget {
       }
     }
     const item = this.guests.get(guestId) || {active: 0, count: 0};
-    if (item.active >= 6 || this.inFlight >= 24 || item.count >= 180 || this.requests >= 600) {
+    if (item.active >= 12 || this.inFlight >= 48 || item.count >= 300 || this.requests >= 1200) {
       throw quotaError('public_rate_limited', 429);
     }
     this.guests.set(guestId, item);
@@ -95,8 +95,9 @@ export class PublicGameBudget {
     };
   }
 
-  charge(guestId, counts, roomToRenew = null) {
+  charge(guestId, counts, roomToRenew = null, limitsOverride = null) {
     if (!roomToRenew && !Object.keys(counts).length) return;
+    const activeLimits = limitsOverride ? {...this.limits, ...limitsOverride} : this.limits;
     const date = new Date();
     const today = date.toISOString().slice(0, 10);
     const second = Math.floor(date.getTime() / 1000);
@@ -109,12 +110,12 @@ export class PublicGameBudget {
         this.setLease.run(guestId, roomToRenew, second + 30);
       }
       for (const [kind, amount] of Object.entries(counts)) {
-        if (!Object.hasOwn(this.limits, kind) || !Number.isSafeInteger(amount) || amount < 0) {
+        if (!Object.hasOwn(activeLimits, kind) || !Number.isSafeInteger(amount) || amount < 0) {
           throw new Error('invalid_public_quota_charge');
         }
         if (!amount) continue;
         const used = this.used.get(guestId, today, kind);
-        const [perGuest, allGuests] = this.limits[kind];
+        const [perGuest, allGuests] = activeLimits[kind];
         if (used.own + amount > perGuest || used.total + amount > allGuests) {
           throw quotaError('public_daily_' + kind + '_limit', 429);
         }
