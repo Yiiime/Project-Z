@@ -24,10 +24,18 @@ public sealed partial class LiveAudioPlayer:MonoBehaviour {
     public void Stop(){CancelThinking();stopGeneration++;Source.Stop();RestoreFade();Character?.EndCue();}
     public async Task<AudioClip> Decode(JObject meta,CancellationToken cancel){string id=(string)meta["artifactId"];if(cache.TryGetValue(id,out var clip)&&!invalidatedClips.Contains(id))return clip;
         if(clip!=null){Destroy(clip);cache.Remove(id);}var bytes=await Transport.Artifact(id,cancel);cancel.ThrowIfCancellationRequested();string mime=(string)meta["contentType"],ext=mime=="audio/wav"?".wav":mime=="audio/mpeg"?".mp3":throw new Exception("unsupported_audio");
+#if UNITY_WEBGL && !UNITY_EDITOR
+        string blobUrl=Seabreeze.WebGLPlatformBridge.CreateBlobUrl(bytes,mime);
+        if(string.IsNullOrEmpty(blobUrl))throw new Exception("decode_failed");
+        try{using(var request=UnityWebRequestMultimedia.GetAudioClip(blobUrl,ext==".wav"?AudioType.WAV:AudioType.MPEG))using(cancel.Register(()=>request.Abort())){var op=request.SendWebRequest();while(!op.isDone){cancel.ThrowIfCancellationRequested();await Frame();}if(request.result!=UnityWebRequest.Result.Success)throw new Exception("decode_failed");clip=DownloadHandlerAudioClip.GetContent(request);if(clip==null||clip.length<=0||clip.length>180||clip.channels<1||clip.channels>2)throw new Exception("invalid_audio");
+            cache[id]=clip;invalidatedClips.Remove(id);return clip;}}
+        finally{Seabreeze.WebGLPlatformBridge.RevokeBlobUrl(blobUrl);}
+#else
         string dir=Path.Combine(Application.temporaryCachePath,"z-live-audio");Directory.CreateDirectory(dir);string file=Path.Combine(dir,id+ext);File.WriteAllBytes(file,bytes);
         try{using(var request=UnityWebRequestMultimedia.GetAudioClip(new Uri(file).AbsoluteUri,ext==".wav"?AudioType.WAV:AudioType.MPEG))using(cancel.Register(()=>request.Abort())){var op=request.SendWebRequest();while(!op.isDone){cancel.ThrowIfCancellationRequested();await Frame();}if(request.result!=UnityWebRequest.Result.Success)throw new Exception("decode_failed");clip=DownloadHandlerAudioClip.GetContent(request);if(clip==null||clip.length<=0||clip.length>180||clip.channels<1||clip.channels>2)throw new Exception("invalid_audio");
             float energy=0;var samples=new float[Math.Min(4096,clip.samples*clip.channels)];for(int i=0;i<8;i++){if(!clip.GetData(samples,Mathf.Max(0,(clip.samples-samples.Length/clip.channels)*i/8)))throw new Exception("audio_unreadable");foreach(float v in samples){if(float.IsNaN(v)||float.IsInfinity(v))throw new Exception("invalid_audio");energy+=v*v;}}if(energy<.000001f)throw new Exception("audio_silent");cache[id]=clip;invalidatedClips.Remove(id);return clip;}}
         finally{if(File.Exists(file))File.Delete(file);}
+#endif
     }
     public async Task Prepare(JObject command,CancellationToken cancel){var p=(JObject)command["payload"];var clips=(JArray)p["clips"];if(clips==null||clips.Count<1||clips.Count>6)throw new Exception("invalid_manifest");float duration=0;foreach(JObject meta in clips){var clip=await Decode(meta,cancel);duration+=clip.length*1000+((int?)meta["pauseAfterMs"]??0);}if(duration>180000)throw new Exception("audio_too_long");manifests[(string)p["artifactId"]]=(JArray)clips.DeepClone();if((string)p["kind"]=="singing")titleManifests.Add((string)p["artifactId"]);await Receipt(command,new JObject{{"status","ready"},{"durationMs",Mathf.RoundToInt(duration)}});}
     public async Task Host(JObject command,CancellationToken cancel){var p=(JObject)command["payload"];if(p["actorId"]!=null&&(string)p["actorId"]!="z")throw new Exception("host_actor_mismatch");CancelThinking();await voiceGate.WaitAsync(cancel);try{
@@ -64,7 +72,9 @@ public sealed partial class LiveAudioPlayer:MonoBehaviour {
             if(changed||stalled>.75f) {
                 if(recoveries++>=1)throw new Exception("audio_output_unavailable");
                 Source.Stop();
+#if !UNITY_WEBGL || UNITY_EDITOR
                 if(!changed&&!AudioSettings.Reset(AudioSettings.GetConfiguration()))throw new Exception("audio_output_unavailable");
+#endif
                 cancel.ThrowIfCancellationRequested();
                 var replacement=AudioClip.Create("Z recovered audio",sampleCount,channels,frequency,false);
                 if(!replacement.SetData(pcm,0)){Destroy(replacement);throw new Exception("audio_unreadable");}

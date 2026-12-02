@@ -93,6 +93,7 @@ namespace Seabreeze
                     File.Replace(temp, PathOnDisk, PathOnDisk + ".bak");
                 }
                 else File.Move(temp, PathOnDisk);
+                WebGLPlatformBridge.SyncPersistentStorage();
                 LastError = "";
                 return true;
             }

@@ -79,6 +79,10 @@ public sealed partial class LiveFeatureController {
     }
     async void ToggleCall() {
         if(transport==null||!connected||callChanging||leavingCall||SessionClosing||SessionInputBlocked)return;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        Toast("网页试玩版暂支持文字弹幕互动，语音连麦功能后续开放");
+        return;
+#endif
         if(rtcReady){
             try{
                 if(localVoice) {

@@ -12,8 +12,10 @@ public static class NativeRtc {
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate int MuteFn(int muted);
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void StopFn();
     [UnmanagedFunctionPointer(CallingConvention.Cdecl)] delegate void ReferenceFn([In] float[] samples,int count,int channels,int rate,float gain);
+#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
     [DllImport("/usr/lib/libSystem.B.dylib")] static extern IntPtr dlopen(string file,int mode);
     [DllImport("/usr/lib/libSystem.B.dylib")] static extern IntPtr dlsym(IntPtr handle,string name);
+#endif
     static IntPtr library;static MuteFn mute;static StartFn start;static StateFn state;static StopFn stop;static ReferenceFn reference;
     static string directory;static volatile bool active;
     public static string RuntimeDirectory {
@@ -27,10 +29,12 @@ public static class NativeRtc {
 #endif
         }
     }
+#if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX
     static T Symbol<T>(string name) where T:class {
         var pointer=dlsym(library,name);if(pointer==IntPtr.Zero)throw new LiveProtocolException("rtc_plugin_invalid");
         return Marshal.GetDelegateForFunctionPointer(pointer,typeof(T)) as T;
     }
+#endif
     public static void EnsureAvailable() {
         if(library!=IntPtr.Zero)return;
 #if UNITY_EDITOR_OSX || UNITY_STANDALONE_OSX

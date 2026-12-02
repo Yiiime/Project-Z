@@ -49,7 +49,7 @@ namespace Seabreeze
         {
             if (pending) return;
             pending = true;
-            message.text = "正在恢复团队登录…";
+            message.text = WebGLPlatformBridge.IsWebGLRuntime ? "正在连接月亮岛试玩服务…" : "正在恢复团队登录…";
             code.text = "";
             open.gameObject.SetActive(false); copy.gameObject.SetActive(false); retry.gameObject.SetActive(false);
             _ = Connect();

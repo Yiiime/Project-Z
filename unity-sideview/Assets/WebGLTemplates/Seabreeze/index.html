@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>来自月亮的 Z · 网页试玩</title>
+  <style>
+    :root {
+      --bg: #08121d;
+      --card: rgba(14, 27, 42, 0.92);
+      --border: rgba(164, 198, 224, 0.22);
+      --paper: #f0efe6;
+      --muted: #9eb4c4;
+      --accent: #f2c46d;
+      --danger: #f08a7e;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; padding: 0; width: 100%; height: 100%;
+      background: radial-gradient(circle at 50% 20%, #13283d 0%, var(--bg) 72%);
+      color: var(--paper);
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      overflow: hidden;
+    }
+    #stage {
+      position: fixed; inset: 0;
+      display: flex; align-items: center; justify-content: center;
+      background: var(--bg);
+    }
+    #unity-canvas {
+      width: 100%; height: 100%;
+      max-width: 177.78vh; max-height: 56.25vw;
+      background: #060e17;
+      display: block;
+    }
+    #overlay {
+      position: fixed; inset: 0; z-index: 20;
+      display: flex; align-items: center; justify-content: center;
+      background: radial-gradient(circle at 50% 25%, rgba(20, 42, 66, 0.94), rgba(6, 14, 23, 0.98));
+      padding: 24px;
+      transition: opacity 0.35s ease;
+    }
+    #overlay.hidden { opacity: 0; pointer-events: none; }
+    .card {
+      width: min(460px, 100%);
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 32px 28px;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.48);
+      text-align: center;
+    }
+    .eyebrow {
+      font-size: 12px; letter-spacing: 0.18em; text-transform: uppercase;
+      color: var(--accent); margin-bottom: 10px;
+    }
+    h1 { margin: 0 0 10px; font-size: 28px; font-weight: 600; letter-spacing: 0.04em; }
+    .desc { margin: 0 0 22px; font-size: 14px; line-height: 1.65; color: var(--muted); }
+    .row { display: flex; gap: 10px; margin-bottom: 12px; }
+    input[type="password"], input[type="text"] {
+      flex: 1; height: 46px; padding: 0 14px; border-radius: 10px;
+      border: 1px solid var(--border); background: rgba(7, 16, 26, 0.85);
+      color: var(--paper); font-size: 16px; outline: none;
+    }
+    input:focus { border-color: var(--accent); }
+    button {
+      height: 46px; padding: 0 20px; border: 0; border-radius: 10px;
+      background: var(--accent); color: #162230; font-size: 15px; font-weight: 600;
+      cursor: pointer; transition: transform 0.12s ease, opacity 0.15s ease;
+    }
+    button:hover { opacity: 0.92; }
+    button:active { transform: scale(0.98); }
+    button:disabled { opacity: 0.5; cursor: not-allowed; }
+    .primary-wide { width: 100%; }
+    .error { min-height: 20px; font-size: 13px; color: var(--danger); margin: 6px 0 0; }
+    .progress-wrap { display: none; margin-top: 16px; }
+    .progress-wrap.show { display: block; }
+    .bar-bg {
+      width: 100%; height: 8px; border-radius: 999px;
+      background: rgba(255, 255, 255, 0.12); overflow: hidden;
+    }
+    .bar-fill {
+      width: 0%; height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #8bc4e8, var(--accent));
+      transition: width 0.2s ease;
+    }
+    .progress-text { margin-top: 10px; font-size: 13px; color: var(--muted); }
+    .toolbar {
+      position: fixed; right: 14px; bottom: 14px; z-index: 10;
+      display: flex; gap: 8px; opacity: 0.72; transition: opacity 0.2s;
+    }
+    .toolbar:hover { opacity: 1; }
+    .toolbar button {
+      height: 32px; padding: 0 12px; font-size: 12px;
+      background: rgba(14, 27, 42, 0.82); color: var(--paper);
+      border: 1px solid var(--border);
+    }
+  </style>
+</head>
+<body>
+  <div id="stage">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+  </div>
+
+  <div class="toolbar">
+    <button id="btn-fullscreen" type="button">全屏</button>
+  </div>
+
+  <div id="overlay">
+    <div class="card">
+      <div class="eyebrow">PROJECT-Z · WEBGL PLAYTEST</div>
+      <h1>来自月亮的 Z</h1>
+      <p class="desc" id="gate-desc">正在检查登岛通道…</p>
+
+      <form id="passcode-form" class="row" style="display:none;">
+        <input id="passcode-input" type="password" placeholder="请输入试玩口令" autocomplete="off" required />
+        <button id="passcode-submit" type="submit">登岛</button>
+      </form>
+
+      <button id="btn-enter" class="primary-wide" type="button" style="display:none;">点击登岛（开启声音）</button>
+      <p class="error" id="gate-error"></p>
+
+      <div class="progress-wrap" id="progress-wrap">
+        <div class="bar-bg"><div class="bar-fill" id="progress-fill"></div></div>
+        <div class="progress-text" id="progress-text">正在加载小岛资源… 0%</div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      var rawCdn = "__PROJECT_Z_CDN_BASE__";
+      var cdnBase = (rawCdn && rawCdn.indexOf("__PROJECT_Z") !== 0) ? rawCdn.replace(/\/+$/, "") : "";
+      var baseUrl = new URL("./", window.location.href).href.replace(/\/+$/, "");
+      var apiBaseUrl = baseUrl + "/api";
+      var assetBase = cdnBase || baseUrl;
+
+      window.__PROJECT_Z_CONFIG__ = {
+        cdnBaseUrl: cdnBase,
+        apiBaseUrl: apiBaseUrl,
+        videoBaseUrl: assetBase + "/Videos"
+      };
+
+      var canvas = document.getElementById("unity-canvas");
+      var overlay = document.getElementById("overlay");
+      var gateDesc = document.getElementById("gate-desc");
+      var gateError = document.getElementById("gate-error");
+      var form = document.getElementById("passcode-form");
+      var passcodeInput = document.getElementById("passcode-input");
+      var passcodeSubmit = document.getElementById("passcode-submit");
+      var btnEnter = document.getElementById("btn-enter");
+      var progressWrap = document.getElementById("progress-wrap");
+      var progressFill = document.getElementById("progress-fill");
+      var progressText = document.getElementById("progress-text");
+      var btnFullscreen = document.getElementById("btn-fullscreen");
+      var unityInstance = null;
+      var loadingStarted = false;
+
+      btnFullscreen.addEventListener("click", function () {
+        if (unityInstance) unityInstance.SetFullscreen(1);
+        else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+      });
+
+      function unlockBrowserAudio() {
+        try {
+          var Ctx = window.AudioContext || window.webkitAudioContext;
+          if (!Ctx) return;
+          var ctx = new Ctx();
+          if (ctx.state === "suspended") ctx.resume().catch(function () {});
+        } catch (e) {}
+      }
+
+      function showError(text) {
+        gateError.textContent = text || "";
+      }
+
+      function checkWebGL2() {
+        try {
+          var gl = canvas.getContext("webgl2");
+          return !!gl;
+        } catch (e) {
+          return false;
+        }
+      }
+
+      function startUnity() {
+        if (loadingStarted) return;
+        loadingStarted = true;
+        unlockBrowserAudio();
+        form.style.display = "none";
+        btnEnter.style.display = "none";
+        showError("");
+        gateDesc.textContent = "海风正把你带往月亮岛，首次加载请耐心等待…";
+        progressWrap.classList.add("show");
+
+        var buildUrl = assetBase + "/Build";
+        var loaderUrl = baseUrl + "/Build/{{{ LOADER_FILENAME }}}";
+        var config = {
+          dataUrl: buildUrl + "/{{{ DATA_FILENAME }}}",
+          frameworkUrl: buildUrl + "/{{{ FRAMEWORK_FILENAME }}}",
+          codeUrl: buildUrl + "/{{{ CODE_FILENAME }}}",
+          streamingAssetsUrl: assetBase + "/StreamingAssets",
+          companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
+          productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
+          productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
+          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+          matchWebGLToCanvasSize: true
+        };
+
+        var script = document.createElement("script");
+        script.src = loaderUrl;
+        script.onload = function () {
+          createUnityInstance(canvas, config, function (progress) {
+            var pct = Math.round(progress * 100);
+            progressFill.style.width = pct + "%";
+            progressText.textContent = pct >= 90 ? "正在唤醒小岛与岛民… " + pct + "%" : "正在加载小岛资源… " + pct + "%";
+          }).then(function (instance) {
+            unityInstance = instance;
+            overlay.classList.add("hidden");
+            setTimeout(function () { overlay.style.display = "none"; }, 400);
+          }).catch(function (err) {
+            loadingStarted = false;
+            progressWrap.classList.remove("show");
+            gateDesc.textContent = "加载小岛时遇到了一点意外。";
+            showError((err && err.message) ? err.message : String(err));
+            btnEnter.style.display = "block";
+            btnEnter.textContent = "重试加载";
+          });
+        };
+        script.onerror = function () {
+          loadingStarted = false;
+          progressWrap.classList.remove("show");
+          showError("无法下载 Unity 加载器脚本，请检查网络后刷新。");
+          btnEnter.style.display = "block";
+        };
+        document.body.appendChild(script);
+      }
+
+      btnEnter.addEventListener("click", startUnity);
+
+      form.addEventListener("submit", function (ev) {
+        ev.preventDefault();
+        var code = passcodeInput.value.trim();
+        if (!code) return;
+        passcodeSubmit.disabled = true;
+        showError("");
+        fetch(apiBaseUrl + "/public/enter", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ passcode: code })
+        }).then(function (res) {
+          return res.json().catch(function () { return {}; }).then(function (data) {
+            return { ok: res.ok, status: res.status, data: data };
+          });
+        }).then(function (result) {
+          passcodeSubmit.disabled = false;
+          if (result.ok) {
+            startUnity();
+            return;
+          }
+          if (result.status === 403) showError("试玩口令不正确，请核对后再试。");
+          else if (result.status === 429) showError("尝试过于频繁，请 1 分钟后再试。");
+          else if (result.status === 503) showError("公开试玩通道暂未开放或已满员，请稍后再试。");
+          else showError("验证失败（" + result.status + "），请稍后重试。");
+        }).catch(function () {
+          passcodeSubmit.disabled = false;
+          showError("无法连接试玩服务，请检查网络。");
+        });
+      });
+
+      if (!checkWebGL2()) {
+        gateDesc.textContent = "当前浏览器未开启 WebGL 2.0，请使用最新版 Chrome / Edge / Safari 打开。";
+        return;
+      }
+
+      fetch(apiBaseUrl + "/public/session", { credentials: "same-origin", cache: "no-store" })
+        .then(function (res) {
+          if (res.ok) {
+            gateDesc.textContent = "你的登岛通行证已就绪，点击下方按钮开始游玩。";
+            btnEnter.style.display = "block";
+          } else if (res.status === 401) {
+            gateDesc.textContent = "请输入试玩口令开启网页版《来自月亮的 Z》。";
+            form.style.display = "flex";
+            passcodeInput.focus();
+          } else {
+            gateDesc.textContent = "公开试玩通道暂时维护中，请稍后再来。";
+            showError("服务状态：" + res.status);
+          }
+        })
+        .catch(function () {
+          gateDesc.textContent = "当前未连接到在线试玩网关（本地预览模式）。";
+          btnEnter.style.display = "block";
+        });
+    })();
+  </script>
+</body>
+</html>

@@ -8,6 +8,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
+using UnityEngine.Networking;
 using System.Linq;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -93,7 +94,12 @@ namespace Seabreeze
         public bool CanGenerateFor(string actor)=>CanGenerate&&RuntimeSynchronized(actor);
         bool HasUndeliveredSpeech(string actor)=>session.State.memory.outbox.Any(e=>e.kind=="utterance"&&(e.speakerId==actor||e.recipientId==actor));
         public string Status => !Reachable?"记忆服务未连接":!Configured?"尚未配置模型":!Synchronized?"正在同步记忆":Time.unscaledTime<retryModelAt?"模型暂时不可用，稍后重试":Mode=="simulated"?"模拟模型验收":"模型已连接";
+#if UNITY_WEBGL && !UNITY_EDITOR
+        bool TransportReady => true;
+        void ResetSpeechHttp(HttpClient broken) { }
+#else
         HttpClient EnsureHttp() => http ?? (http = new HttpClient(CloudGameSession.BusinessHandler(MemoryRuntimeConfig.Settings.serviceUrl, new HttpClientHandler { UseProxy=false,AllowAutoRedirect=false })) { Timeout=Timeout.InfiniteTimeSpan });
+        bool TransportReady => EnsureHttp() != null;
         HttpClient AcquireSpeechHttp()
         {
             lock(speechHttpLock)
@@ -110,10 +116,13 @@ namespace Seabreeze
             }
             try{old?.Dispose();}catch{}
         }
+#endif
         public void Initialize(GameSession owner)
         {
             session=owner;
+#if !UNITY_WEBGL || UNITY_EDITOR
             EnsureHttp();
+#endif
             BeginWorld();
         }
         public void BeginWorld()
@@ -160,7 +169,7 @@ namespace Seabreeze
         IEnumerator LiveSnapshot(){yield return Send("/api/game/checkpoint",RequestBase(),8,r=>Accept(r,session.State.memory),e=>LastError=e);liveSnapshotPending=false;}
         void Update()
         {
-            if(session==null||session.State?.memory==null||EnsureHttp()==null)return;
+            if(session==null||session.State?.memory==null||!TransportReady)return;
             if(LiveBinding!=null&&!liveSnapshotPending&&Time.unscaledTime>=nextLiveSnapshot){nextLiveSnapshot=Time.unscaledTime+3;liveSnapshotPending=true;StartCoroutine(LiveSnapshot());}
             if(!checking&&Time.unscaledTime>=nextHealth){checking=true;nextHealth=Time.unscaledTime+3;StartCoroutine(Health());}
             if(LiveBinding==null&&Reachable&&!opened&&!opening&&Time.unscaledTime>=nextOpen){opening=true;nextOpen=Time.unscaledTime+5;StartCoroutine(Open());}
@@ -470,6 +479,45 @@ namespace Seabreeze
         }
         async Task<string> FetchSpeechStream(MemoryRequest input,ConcurrentQueue<MemorySpeechPacket> packets,CancellationTokenSource cts)
         {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            try
+            {
+                bool began=false,done=false;int wire=0,records=0;string streamError=null;
+                var headers=new Dictionary<string,string>{{"Content-Type","application/json"},{"X-Z-Memory","1"}};
+                await WebGLPlatformBridge.OpenLineStreamAsync(
+                    "POST",
+                    MemoryRuntimeConfig.Settings.serviceUrl+"/api/game/speech/stream",
+                    headers,
+                    JsonConvert.SerializeObject(input),
+                    (status,contentType)=>{
+                        if(status<200||status>=300||!(contentType??"").StartsWith("application/x-ndjson",StringComparison.OrdinalIgnoreCase))
+                            throw new InvalidDataException("speech_status_"+status);
+                    },
+                    text=>{
+                        if(string.IsNullOrEmpty(text))return true;
+                        cts.Token.ThrowIfCancellationRequested();
+                        wire+=text.Length;
+                        if(text.Length>1000000||wire>8000000||++records>4098||done)throw new InvalidDataException();
+                        var packet=JsonConvert.DeserializeObject<MemorySpeechPacket>(text);
+                        if(packet==null)throw new InvalidDataException();
+                        if(!began)
+                        {
+                            if(packet.type!="start"||packet.runId!=input.runId||packet.proposalId!=input.proposalId)throw new InvalidDataException();
+                            began=true;
+                        }
+                        else if(packet.type=="error"){streamError="语音生成失败，文字对话可继续。";return false;}
+                        else if(packet.type=="done")done=true;
+                        else if(packet.type!="audio"&&packet.type!="subtitle")throw new InvalidDataException();
+                        packets.Enqueue(packet);
+                        return !done;
+                    },
+                    cts.Token);
+                if(streamError!=null)return streamError;
+                return done?null:"语音返回不完整，文字对话可继续。";
+            }
+            catch(Exception error){Debug.LogWarning("TTS WebGL stream transport: "+error.GetType().Name);return cts.IsCancellationRequested?"语音已取消或等待超时。":"语音连接失败，文字对话可继续。";}
+            finally{cts.Dispose();}
+#else
             HttpClient client=null;
             bool healthy=false;
             try
@@ -517,6 +565,7 @@ namespace Seabreeze
                 if(!healthy&&client!=null)ResetSpeechHttp(client);
                 cts.Dispose();
             }
+#endif
         }
         static float[] DecodeSpeechSamples(MemorySpeechAudio audio)
         {
@@ -537,6 +586,35 @@ namespace Seabreeze
         IEnumerator Send(string endpoint,MemoryRequest input,int seconds,Action<MemoryReply> complete,Action<string> failed)
         {
             int version=generation;string key=Guid.NewGuid().ToString("N");
+#if UNITY_WEBGL && !UNITY_EDITOR
+            var cts=new CancellationTokenSource(TimeSpan.FromSeconds(seconds));requests[key]=cts;
+            using(var web=new UnityWebRequest(MemoryRuntimeConfig.Settings.serviceUrl+endpoint,input==null?UnityWebRequest.kHttpVerbGET:UnityWebRequest.kHttpVerbPOST))
+            {
+                web.downloadHandler=new DownloadHandlerBuffer();
+                web.SetRequestHeader("X-Z-Memory","1");
+                if(input!=null)
+                {
+                    var payload=Encoding.UTF8.GetBytes(JsonConvert.SerializeObject(input));
+                    web.uploadHandler=new UploadHandlerRaw(payload){contentType="application/json"};
+                    web.SetRequestHeader("Content-Type","application/json");
+                }
+                web.timeout=seconds;
+                var op=web.SendWebRequest();
+                while(!op.isDone&&version==generation&&!cts.IsCancellationRequested)yield return null;
+                if(version!=generation||cts.IsCancellationRequested){web.Abort();requests.Remove(key);cts.Dispose();yield break;}
+                if(web.result==UnityWebRequest.Result.ConnectionError||web.result==UnityWebRequest.Result.DataProcessingError)
+                {
+                    requests.Remove(key);cts.Dispose();failed("连接中断或等待超时，请稍后再试。");yield break;
+                }
+                var body=web.downloadHandler?.text??"";
+                MemoryReply reply=null;
+                if(body.Length<=8000000)try{reply=JsonConvert.DeserializeObject<MemoryReply>(body);}catch{ }
+                if(reply==null)failed("记忆服务返回格式无效。");
+                else if(web.responseCode<200||web.responseCode>=300||!reply.ok)failed(string.IsNullOrEmpty(reply.error)?"记忆服务暂时不可用。":reply.error);
+                else complete(reply);
+            }
+            requests.Remove(key);cts.Dispose();
+#else
             var cts=new CancellationTokenSource(TimeSpan.FromSeconds(seconds));requests[key]=cts;
             using(var request=new HttpRequestMessage(input==null?HttpMethod.Get:HttpMethod.Post,MemoryRuntimeConfig.Settings.serviceUrl+endpoint))
             {
@@ -562,6 +640,7 @@ namespace Seabreeze
                 }
             }
             requests.Remove(key);cts.Dispose();
+#endif
         }
         void OnDestroy(){StopSpeech(false);generation++;foreach(var c in requests.Values)c.Cancel();requests.Clear();http?.Dispose();ResetSpeechHttp(null);}
     }

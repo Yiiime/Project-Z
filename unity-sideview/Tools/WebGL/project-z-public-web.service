@@ -1,0 +1,27 @@
+[Unit]
+Description=Project Z Public WebGL Playtest Gateway
+After=network-online.target project-z-cloud-worker.service
+Wants=project-z-cloud-worker.service
+
+[Service]
+Type=simple
+User=project-z-cloud
+Group=project-z-cloud
+WorkingDirectory=/opt/project-z-cloud/current/unity-sideview
+StateDirectory=project-z-cloud
+StateDirectoryMode=0700
+UMask=0077
+LoadCredential=identity-key:/etc/project-z-cloud/identity-key
+LoadCredential=game-host.json:/var/lib/project-z-game/.local/share/project-z/cloud-host/client-config.json
+Environment=PUBLIC_GAME_PORT=49520
+Environment=PUBLIC_ACCESS_CONFIG=/etc/project-z-cloud/public-access.json
+ExecStart=/opt/project-z-cloud/bin/node Tools/CloudGame/public-server.mjs
+Restart=on-failure
+RestartSec=4
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+
+[Install]
+WantedBy=multi-user.target
