@@ -251,7 +251,7 @@ export class MemoryBank {
             status: "partial",
           };
         const controller = new AbortController(),
-          timer = setTimeout(() => controller.abort(), 8000);
+          timer = setTimeout(() => controller.abort(), 15000);
         try {
           await this.consolidator.extract(
             eventWorld,
@@ -324,7 +324,7 @@ export class MemoryBank {
             addedIds: [],
           },
           controller = new AbortController(),
-          timer = setTimeout(() => controller.abort(), 8000);
+          timer = setTimeout(() => controller.abort(), 15000);
         try {
           await this.consolidator.reflectInto(world, job.actorId, trace, {
             signal: controller.signal,

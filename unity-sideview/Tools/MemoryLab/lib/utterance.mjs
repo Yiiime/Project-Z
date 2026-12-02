@@ -3,7 +3,7 @@ import { canonical, TurnError } from './policy.mjs';
 
 // Durable request identity lives on the job, so response recovery also works
 // after a service restart. The in-process queue only coalesces concurrent calls.
-export function createUtteranceHandler(engine, firstDay = null, dailyLife = null) {
+export function createUtteranceHandler(engine, firstDay = null, dailyLife = null, speech = null) {
   const running = new Map();
   return async function utterance(p) {
     const key = `${p.worldId}:${p.runId}:${p.actorId}`;
@@ -72,8 +72,31 @@ export function createUtteranceHandler(engine, firstDay = null, dailyLife = null
       job ||= engine.job(world, actor, source.id, { mode: isPlayer ? 'player' : source.speaker === recipient ? 'npc_message' : 'world_event',
         conversation: p.conversationId, channel, environment });
       job.request_ids ||= [requestId]; job.input_hash = inputHash; engine.record('job', job);
-      const result = (await engine.run(world, 1, job.id))[0];
-      if (!result || result.status !== 'proposed') throw new TurnError(result?.validation_error || '该角色正在处理另一回合');
+      const shouldPrefetchSpeech = Boolean(
+        speech &&
+        isPlayer &&
+        channel === 'private_player_chat' &&
+        (p.prefetchSpeech === true || (w.firstDay?.phase === 'Harbor' && actor === 'z')),
+      );
+      const runOptions = shouldPrefetchSpeech
+        ? {
+            onDialogueReady: ({ dialogue, delivery }) => {
+              speech.prefetch({
+                worldId: world,
+                runId: p.runId,
+                actorId: actor,
+                conversationId: p.conversationId,
+                text: dialogue,
+                delivery,
+              });
+            },
+          }
+        : null;
+      const result = (await engine.run(world, 1, job.id, runOptions))[0];
+      if (!result || result.status !== 'proposed') {
+        if (shouldPrefetchSpeech) speech.cancel(world, p.conversationId);
+        throw new TurnError(result?.validation_error || '该角色正在处理另一回合');
+      }
       return response(job, engine.store.record(result.proposalId), requestId);
     })();
     running.set(key, task);

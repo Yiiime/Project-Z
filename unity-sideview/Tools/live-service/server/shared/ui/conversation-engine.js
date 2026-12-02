@@ -28,6 +28,7 @@ export class ConversationEngine extends LiveEngine {
     this._state.stage='free';this._state.stageLabel='和 Z 聊聊天';
     this.audience=new AudienceDirector({now:()=>this._clock, phase:()=>this._state.media?.kind==='singing'&&this._state.media.phase==='playing'?'performing':this._state.call?.active?'call':this._clock<15000?'opening':'chat',request:(p,o)=>this.client.generate(p.kind==='audience'?{...p,context:{...p.context,experience:'autonomous'}}:p,o),
       canPublish:()=>this.enabled&&this._started&&!this._destroyed&&!this._state.paused,
+      canGenerate:()=>!this._hasPendingPlayerChat(),
       canCommit:()=>!!this.audience.config.phases||!this.pending,
       canPreview:()=>this.handoffEnabled&&!this.pending&&!this.audiencePreview&&!this._unhandledInbox().some(m=>m.mine)&&!this._mediaPlaying()&&(!this._active||this.speechPlan?.result.action==='speak'&&this.speechPlan.result.continuation!=='await_event'),
       onSelected:preview=>this._selectAudiencePreview(preview),
@@ -46,7 +47,7 @@ export class ConversationEngine extends LiveEngine {
     Object.assign(this._state.agent,{enabled:this.enabled,errorCode:null,source:this.enabled?'ready':'local',capabilities:config.capabilities||[]});
     this._state.textMode=this.enabled?'provider':'local';this._state.textStatus=this.enabled?'ready':'local';this.nextWake=this._clock;this._emitState();}
   configureSpeech(director){this.speechAudio=director;director.addEventListener('preparation',({detail})=>this.audience.dialogue.log({stage:'host.audio.prepare',...detail}));}
-  _warmCandidate(requestId,result){if(['speak','tool'].includes(result?.action)&&typeof result.speech==='string'&&result.speech.length<=360&&TALENT_MOODS.includes(result.mood))return this.speechAudio?.warmSpeech(requestId,result.speech,result.mood,{delivery:result.delivery});return null;}
+  _warmCandidate(requestId,result){if(['speak','tool'].includes(result?.action)&&typeof result.speech==='string'&&result.speech.length<=360&&TALENT_MOODS.includes(result.mood)){const streaming=!this.sessionControl||this.sessionControl.normal;return this.speechAudio?.warmSpeech(requestId,result.speech,result.mood,{streaming,delivery:result.delivery});}return null;}
   _unhandledInbox(){const handled=new Set(this._active&&this.speechPlan?.speechId===this._active.id?this.speechPlan.result.handledIds:[]);return this.inbox.filter(m=>pendingFor(m,'z')&&!handled.has(m.id)).map(hostMessage);}
   _selectAudiencePreview(preview){
     this._cancelPreparation('audience_selected');
@@ -225,7 +226,8 @@ export class ConversationEngine extends LiveEngine {
     const sentenceReply=this._beginSentenceReply?.({controller,epoch,inbox,requestId,context,generationContext});
     try{
       this._waitingReceipts('pending',inbox);this._state.agent.source='pending';this._state.agent.errorCode=null;this._emitState();
-      let result=prepared?.result||await this.client.generate({requestId,kind:'host',eventId:requestId,message:'请决定直播下一步。',context},{signal:controller.signal,...(sentenceReply?{onSentence:sentenceReply.onSentence}:{})});
+      const onEarlySpeech=!prepared&&!sentenceReply&&(this.speechAudio?.enabled&&this.speechAudio?.available)?early=>{if(epoch===this.epoch&&!controller.signal.aborted&&!this._destroyed&&!this._state.paused)this._warmCandidate(requestId,early);}:undefined;
+      let result=prepared?.result||await this.client.generate({requestId,kind:'host',eventId:requestId,message:'请决定直播下一步。',context},{signal:controller.signal,...(sentenceReply?{onSentence:sentenceReply.onSentence}:{}),...(onEarlySpeech?{onEarlySpeech}:{})});
       if(epoch!==this.epoch||this._destroyed||this._state.paused)return;
       this._validateCallReply?.(result,context);
       const allowed=new Set(inbox.map(m=>m.id));

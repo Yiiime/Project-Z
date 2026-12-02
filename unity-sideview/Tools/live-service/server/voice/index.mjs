@@ -17,8 +17,6 @@ export async function transcribePcm(bytes, {apiKey, uid, signal, connect = creat
     for (let offset = 0; offset < bytes.length; offset += 16000) {
       if (signal?.aborted) throw Error('asr_cancelled');
       turn.push(bytes.subarray(offset, offset + 16000));
-      // Bounded queue: allow the WebSocket sender to drain between audio chunks.
-      await new Promise(resolve => setTimeout(resolve, 12));
     }
     turn.finish();
     const text = await result;

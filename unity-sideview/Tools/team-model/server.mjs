@@ -19,7 +19,7 @@ export function createGateway({ config, dbPath = ":memory:", fetchImpl = fetch, 
   const auth = new TeamAuth({ ...config.github, repository: config.repository, dbPath, fetchImpl, now });
   const starts = new Map(), active = new Map();
   let total = 0;
-  const maxConcurrent = config.maxConcurrent ?? 8, perMember = config.perMemberConcurrent ?? 3, dailyLimit = config.dailyLimit ?? 5000;
+  const maxConcurrent = config.maxConcurrent ?? 24, perMember = config.perMemberConcurrent ?? 8, dailyLimit = config.dailyLimit ?? 5000;
   for (const value of [maxConcurrent, perMember, dailyLimit])
     if (!Number.isSafeInteger(value) || value < 1) throw new GatewayError("调用上限配置无效", 503);
 

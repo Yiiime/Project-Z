@@ -74,7 +74,7 @@ export function createServer({
     provider.set({
       provider: "deepseek",
       baseUrl: "https://api.deepseek.com",
-      model: process.env.GAME_MODEL_NAME || "deepseek-chat",
+      model: process.env.GAME_MODEL_NAME || "deepseek-flash",
       apiKey: process.env.GAME_MODEL_API_KEY,
     });
   if (
@@ -91,7 +91,7 @@ export function createServer({
     dailyLife = new DailyLifeAgent(engine, provider, catalog),
     token = randomBytes(24).toString("hex");
   const daySongs=songSubmit ? new DaySongDispatch(songSubmit) : null;
-  const liveRoom=new LiveRoom(engine), lab=createLab(engine), utterance=createUtteranceHandler(engine,firstDay,dailyLife);
+  const liveRoom=new LiveRoom(engine), lab=createLab(engine), utterance=createUtteranceHandler(engine,firstDay,dailyLife,speech);
   let background = false;
   const status = () => ({
     ok: true,
@@ -689,9 +689,10 @@ export function createServer({
             );
           } else if (url.pathname === "/api/game/utterance") {
             result=gameResponse(world,await utterance(p));
-            // Prepare sound for the proposed harbor greeting without publishing a
-            // dialogue receipt. Playback still requires the normal committed-line check.
-            if (w.firstDay?.phase === 'Harbor' && p.actorId === 'z' && p.channel === 'private_player_chat') {
+            // Prepare sound for opted-in private player replies (and Harbor greeting)
+            // without publishing a dialogue receipt. Playback still requires the normal
+            // committed-line check.
+            if (p.channel === 'private_player_chat' && (p.prefetchSpeech === true || (w.firstDay?.phase === 'Harbor' && p.actorId === 'z'))) {
               const proposal=store.record(result.proposalId);
               if(proposal?.world===world && proposal.runId===p.runId && proposal.output?.dialogue)
                 void speech.synthesize({worldId:world,runId:p.runId,proposalId:proposal.id,
