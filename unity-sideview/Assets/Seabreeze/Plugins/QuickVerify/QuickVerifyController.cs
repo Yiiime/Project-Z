@@ -742,6 +742,90 @@ namespace Seabreeze.QuickVerify
             LastActionStatus = text ?? "";
             Debug.Log("[QuickVerify] " + LastActionStatus);
         }
+
+        public void StageMeetingAndTeleportOutside(PlaceId roomPlace, PlaceId outsidePlace, string hostId, string visitorId, string reason)
+        {
+            if (busy) return;
+            var session = GameSession.Instance ?? FindFirstObjectByType<GameSession>();
+            if (session == null || !session.IsReady || session.IsAtTitle || session.Memory?.Client == null)
+            {
+                const string needGame = "请先点击「一键直达 Day 2」进入小岛后再安排室内密谈";
+                SetStatus(needGame);
+                session?.Story?.Notify(needGame);
+                return;
+            }
+            if (session.State.day < 2 && (session.FirstDay?.Active ?? false))
+            {
+                const string needDay2 = "当前在首日引导，请先一键直达 Day 2+ 再体验贴墙偷听";
+                SetStatus(needDay2);
+                session.Story?.Notify(needDay2);
+                return;
+            }
+            StartCoroutine(StageMeetingRoutine(roomPlace, outsidePlace, hostId, visitorId, reason));
+        }
+
+        IEnumerator StageMeetingRoutine(PlaceId roomPlace, PlaceId outsidePlace, string hostId, string visitorId, string reason)
+        {
+            busy = true;
+            var session = GameSession.Instance;
+            var world = WorldDirector.Instance;
+            try
+            {
+                GameUI.Instance?.CloseOverlayImmediately();
+                session.Memory?.Conversations?.CancelAll("QuickVerify 安排室内密谈");
+                string roomName = GameUI.PlaceName(roomPlace);
+                string hostName = SevenCharacterCatalog.Name(hostId);
+                string visitorName = SevenCharacterCatalog.Name(visitorId);
+                SetStatus($"正在向 MemoryLab 真实安排「{visitorName} + {hostName}」在{roomName}密谈…");
+
+                bool done = false;
+                string err = null;
+                session.Memory.Client.PostStageMeeting(roomPlace, hostId, visitorId, reason,
+                    _ => done = true,
+                    e => { err = e; done = true; });
+                while (!done) yield return null;
+                if (err != null)
+                {
+                    SetStatus("安排室内密谈失败：" + err);
+                    session.Story?.Notify("安排密谈失败：" + err);
+                    yield break;
+                }
+
+                if (world != null)
+                {
+                    if (session.CurrentPlace != outsidePlace)
+                    {
+                        world.Travel(outsidePlace);
+                        while (world.IsTransitioning) yield return null;
+                    }
+                    else if (world.Stage != null)
+                    {
+                        session.Memory?.Spawner?.Reload();
+                        session.Memory?.Spawner?.PrepareStage(world.Stage);
+                    }
+
+                    // Position player right next to the target room's door so acoustic sonar triggers immediately
+                    Interactable door = world.Interactables.FirstOrDefault(i => i != null && i.isDoor && i.destination == roomPlace);
+                    if (door != null && world.Player != null && world.Stage != null)
+                    {
+                        float limit = Mathf.Max(1f, world.Stage.width / 2f - 1.6f);
+                        float targetX = Mathf.Clamp(door.transform.position.x + 1.15f, -limit, limit);
+                        world.Player.GetComponent<PlayerController>()?.Teleport(new Vector2(targetX, 0.08f));
+                        world.Follow?.Snap();
+                        session.State.playerX = targetX;
+                    }
+                }
+                session.NotifyChanged();
+                session.Save();
+                string note = $"★ 已真实安排 {visitorName} 与 {hostName} 在{roomName}密谈！按 Q 贴墙偷听，或按 E 推门验证两人确实在里面";
+                SetStatus(note);
+                session.Story?.Notify(note);
+            }
+            finally
+            {
+                busy = false;
+            }
+        }
     }
 }
 #endif

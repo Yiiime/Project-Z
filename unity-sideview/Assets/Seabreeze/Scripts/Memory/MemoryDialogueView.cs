@@ -25,6 +25,8 @@ namespace Seabreeze
             public TextMeshProUGUI Text;
             public Image Surface;
             public bool IsPlayer;
+            public float MediaHeight;
+            public float MinBubbleWidth;
         }
         readonly List<ChatBubble> history=new List<ChatBubble>();
         DialogueSceneBackdrop backdrop;
@@ -98,11 +100,12 @@ namespace Seabreeze
             var dock=replySurface;
             ((RoundedPanel)dock).CornerRadius=36;((RoundedPanel)dock).SetBorder(new Color(1,1,1,.28f),1);
             input=dock.gameObject.AddComponent<TMP_InputField>();input.characterLimit=300;input.lineType=TMP_InputField.LineType.SingleLine;
-            var area=Stretch("Text Area",dock.transform,new Vector2(26,18),new Vector2(-128,-18));area.gameObject.AddComponent<RectMask2D>();
+            var area=Stretch("Text Area",dock.transform,new Vector2(76,18),new Vector2(-128,-18));area.gameObject.AddComponent<RectMask2D>();
             var entered=Label("Text",area,Vector2.zero,Vector2.zero,Vector2.zero,Vector2.zero,"",23,BubbleInk);Fill(entered.rectTransform);entered.textWrappingMode=TextWrappingModes.NoWrap;
             input.textViewport=area;input.textComponent=entered;input.richText=false;input.caretColor=BubbleInk;input.customCaretColor=true;
             var hint=Label("Placeholder",area,Vector2.zero,Vector2.zero,Vector2.zero,Vector2.zero,"写下想说的话…",23,new Color(.2f,.23f,.30f,.63f));Fill(hint.rectTransform);hint.richText=false;input.placeholder=hint;
             input.onSubmit.AddListener(_=>Send());
+            BuildPhotoControls(dock.rectTransform);
             sendSurface=Panel("发送",dock.transform,new Vector2(1,.5f),new Vector2(1,.5f),new Vector2(-12,0),new Vector2(98,48),new Color(1,1,1,.28f),true);
             var sendPanel=sendSurface;
             ((RoundedPanel)sendPanel).CornerRadius=24;((RoundedPanel)sendPanel).SetBorder(new Color(1,1,1,.4f),1);
@@ -148,14 +151,23 @@ namespace Seabreeze
         {
             if(IsComposing()){StartCoroutine(ResumeInput());return;}
             if(!PlayerInputReady||memory.Conversations==null||!memory.Client.CanGenerate||memory.Conversations.Sending)return;
+            if(HasPendingAttachment)
+            {
+                var photo=pendingPhoto; var rec=pendingRecording;
+                string caption=input.text; input.text="";
+                ClearPendingAttachment(); SetPhotoPickerOpen(false); FinishTyping();
+                memory.Conversations.SendPlayerWithAttachment(caption,photo,rec);
+                input.ActivateInputField();
+                return;
+            }
             if(string.IsNullOrWhiteSpace(input.text)){if(!string.IsNullOrEmpty(memory.Client.LastError))memory.Conversations.RequestPlayerReply();return;}
-            FinishTyping();ResetPortraitIdle();string value=input.text;input.text="";memory.Conversations.SendPlayer(value);input.ActivateInputField();
+            FinishTyping();string value=input.text;input.text="";memory.Conversations.SendPlayer(value);input.ActivateInputField();
         }
         IEnumerator ResumeInput(){yield return null;if(PlayerInputReady&&memory.PlayerChatOpen)input.ActivateInputField();}
         public void OpenPlayer(string actorId)
         {
             ambientBubble?.Clear();
-            if(transition!=null)StopCoroutine(transition);ResetPortraitIdle();Closing=false;entering=true;selectedActor=actorId;ClearTaskCards();ClearHistory();typing=false;portraitEmotion=null;expressionEndsAt=0;
+            if(transition!=null)StopCoroutine(transition);ResetPortraitIdle();ResetMicroReactionVisuals();ResetPhotoControls();RefreshAttachBadge();Closing=false;entering=true;selectedActor=actorId;ClearTaskCards();ClearHistory();typing=false;portraitEmotion=null;expressionEndsAt=0;
             playerTitle.text=SevenCharacterCatalog.Name(actorId);
             RefreshDialoguePalette();
 
@@ -185,11 +197,11 @@ namespace Seabreeze
             if(opening){playerGroup.interactable=true;if(!ScriptedOpen)input.ActivateInputField();}
             else{playerPanel.gameObject.SetActive(false);character.Hide();backdrop.Release();}
         }
-        void SetPose(float alpha){playerGroup.alpha=alpha;portrait.anchoredPosition=Vector2.left*(1-alpha)*34;portrait.localScale=Vector3.one*Mathf.Lerp(.975f,1,alpha);column.anchoredPosition=Vector2.right*(1-alpha)*18;}
+        void SetPose(float alpha){playerGroup.alpha=alpha;portraitBasePos=Vector2.left*(1-alpha)*34;portraitBaseScale=Mathf.Lerp(.975f,1,alpha);portrait.anchoredPosition=portraitBasePos;portrait.localScale=Vector3.one*portraitBaseScale;column.anchoredPosition=Vector2.right*(1-alpha)*18;}
         public void HidePlayer()
         {
             if(playerPanel==null||!playerPanel.gameObject.activeSelf)return;
-            if(transition!=null)StopCoroutine(transition);Closing=true;entering=false;playerGroup.interactable=false;input.DeactivateInputField();FinishTyping();ResetPortraitIdle();memory.ResetZhouboPortraitSelection();transition=StartCoroutine(AnimatePlayer(false));
+            if(transition!=null)StopCoroutine(transition);Closing=true;entering=false;playerGroup.interactable=false;input.DeactivateInputField();FinishTyping();ResetPortraitIdle();ResetMicroReactionVisuals();ResetPhotoControls();memory.ResetZhouboPortraitSelection();transition=StartCoroutine(AnimatePlayer(false));
         }
         void RefreshHistoryLayout()
         {
@@ -205,14 +217,17 @@ namespace Seabreeze
                 string shown=bubble.Text.text;
                 if(count<bubble.Text.textInfo.characterCount){var last=bubble.Text.textInfo.characterInfo[count-1];shown=shown.Substring(0,last.index+last.stringLength);}
                 float maxWidth=Mathf.Min(594,width*.88f);
-                float bubbleWidth=Mathf.Clamp(bubble.Text.GetPreferredValues(shown).x+68,bubble.IsPlayer?128:84,maxWidth);
+                float minW=bubble.MinBubbleWidth>0?bubble.MinBubbleWidth:(bubble.IsPlayer?128:84);
+                float bubbleWidth=Mathf.Clamp(bubble.Text.GetPreferredValues(shown).x+68,minW,maxWidth);
                 float textHeight=Mathf.Max(32,bubble.Text.GetPreferredValues(shown,bubbleWidth-68,0).y);
-                bubble.Row.anchoredPosition=new Vector2(8,-y);bubble.Row.sizeDelta=new Vector2(-16,textHeight+52);
-                bubble.Panel.sizeDelta=new Vector2(bubbleWidth,textHeight+52);bubble.Text.rectTransform.sizeDelta=new Vector2(bubbleWidth-68,textHeight);
-                bubble.Text.ForceMeshUpdate();y+=textHeight+62;
+                float totalHeight=textHeight+52+bubble.MediaHeight;
+                bubble.Row.anchoredPosition=new Vector2(8,-y);bubble.Row.sizeDelta=new Vector2(-16,totalHeight);
+                bubble.Panel.sizeDelta=new Vector2(bubbleWidth,totalHeight);bubble.Text.rectTransform.sizeDelta=new Vector2(bubbleWidth-68,textHeight);
+                bubble.Text.ForceMeshUpdate();y+=totalHeight+10;
             }
+            y=LayoutMicroBubble(width,y);
             y=LayoutTaskCards(width,y);
-            emptyPrompt.gameObject.SetActive(history.Count==0&&taskCards.Count==0);
+            emptyPrompt.gameObject.SetActive(history.Count==0&&taskCards.Count==0&&!microBubbleVisible);
             content.sizeDelta=new Vector2(0,Mathf.Max(historyScroll.viewport.rect.height,y+8));historyScroll.verticalNormalizedPosition=0;
             lastLayoutCharacters=historyText!=null?historyText.maxVisibleCharacters:-1;
         }
@@ -309,8 +324,10 @@ namespace Seabreeze
             if(playerConversation)
             {
                 ambientBubble?.Clear();
+                if(speaker!="player")ClearMicroReaction();
                 EndFollowingSpeech();speechStarted=false;FinishTyping();AddBubble(text,speaker=="player");lastSpeaker=speaker;revealed=0;
-                BeginPortraitLine(speaker,expression);
+                if(speaker!="player")BeginPortraitLine(speaker,expression);
+                else if(ScriptedOpen)ResetPortraitIdle();
                 typing=speaker!="player"&&!linePreparationActive;historyText.maxVisibleCharacters=(typing||linePreparationActive)?0:int.MaxValue;RefreshTypingLayout();return;
             }
             if(memory.PlayerChatOpen||playerPanel.gameObject.activeSelf||GameUI.Instance!=null&&(GameUI.Instance.HasOverlay||GameUI.Instance.IsOverlayTransitioning)){ambientBubble?.Clear();return;}
@@ -323,7 +340,7 @@ namespace Seabreeze
             ambientBubble?.Clear();
             StopAllCoroutines();
             var cancelledStory=ResetStoryState();
-            transition=null;Closing=entering=false;ClearHistory();FinishTyping();ResetPortraitIdle();memory.ResetZhouboPortraitSelection();backdrop.Release();playerPanel.gameObject.SetActive(false);playerGroup.alpha=0;character.Hide();speechPanel.gameObject.SetActive(false);ClearTaskCards();
+            transition=null;Closing=entering=false;ClearHistory();FinishTyping();ResetPortraitIdle();ResetMicroReactionVisuals();ResetPhotoControls();memory.ResetZhouboPortraitSelection();backdrop.Release();playerPanel.gameObject.SetActive(false);playerGroup.alpha=0;character.Hide();speechPanel.gameObject.SetActive(false);ClearTaskCards();
             // Notify after the view is fully reset. A callback cannot leave a half-reset new view.
             cancelledStory?.Invoke(false);
         }
@@ -338,13 +355,21 @@ namespace Seabreeze
 
             if(speechPanel.gameObject.activeSelf&&(Time.unscaledTime>speechUntil||fullView||overlay))speechPanel.gameObject.SetActive(false);
             if(ScriptedOpen){TickStory();return;}
-            if(PlayerInputReady&&GameInput.Pressed(Key.Escape))CloseConversationView();
+            if(PlayerInputReady&&GameInput.Pressed(Key.Escape))
+            {
+                if(DialogueLightboxOpen)CloseDialogueLightbox();
+                else if(PhotoPickerOpen)SetPhotoPickerOpen(false);
+                else CloseConversationView();
+            }
             if(!Closing)RefreshTasks();
             UpdateTaskActions(fullView&&!overlay);
+            if(attachButton!=null)attachButton.interactable=PlayerInputReady&&memory.PlayerChatOpen&&!ScriptedOpen&&memory.Client.CanGenerate&&!memory.Conversations.Sending;
+            RefreshAttachBadge();
             send.interactable=PlayerInputReady&&memory.PlayerChatOpen&&memory.Client.CanGenerate&&!memory.Conversations.Sending;
-            sendCaption.text=!memory.Conversations.Sending&&!string.IsNullOrEmpty(memory.Client.LastError)&&string.IsNullOrWhiteSpace(input.text)?"重试回复":"发送 →";
-            playerState.text=memory.Conversations.Sending?"对方正在想怎么说…":!string.IsNullOrEmpty(memory.Client.LastError)?"这次回复没有接通 · 可点重试回复，或重新发送":!memory.Client.Reachable||!memory.Client.Configured?"暂时无法连接。Esc 返回后，可在暂停菜单设置对话服务。":memory.Conversations.IntroductionReady?"已完成一轮交流 · 可以继续聊，或 Esc 返回":!memory.Client.CanGenerate?"正在记下这次交流，请稍候…":session.FirstDay?.Phase==FirstDayPhase.MeetIslanders?"读完问候即可认识这位朋友 · 也可以自由聊天":session.FirstDay?.Active==true?"输入一句回应，听完对方回复后再返回":"";
+            sendCaption.text=HasPendingAttachment?"出示 →":!memory.Conversations.Sending&&!string.IsNullOrEmpty(memory.Client.LastError)&&string.IsNullOrWhiteSpace(input.text)?"重试回复":"发送 →";
+            playerState.text=memory.Conversations.Sending?ActiveMicroStatusText():!string.IsNullOrEmpty(memory.Client.LastError)?"这次回复没有接通 · 可点重试回复，或重新发送":!memory.Client.Reachable||!memory.Client.Configured?"暂时无法连接。Esc 返回后，可在暂停菜单设置对话服务。":memory.Conversations.IntroductionReady?"已完成一轮交流 · 可以继续聊，或 Esc 返回":!memory.Client.CanGenerate?"正在记下这次交流，请稍候…":session.FirstDay?.Phase==FirstDayPhase.MeetIslanders?"读完问候即可认识这位朋友 · 也可以自由聊天":session.FirstDay?.Active==true?"输入一句回应，听完对方回复后再返回":"";
             playerState.color=new Color(.94f,.94f,1,.82f);
+            TickMicroReaction();
             if(followingSpeech&&PlayerInputReady)
             {
                 bool playing=memory.Client.SpeechPlaying;

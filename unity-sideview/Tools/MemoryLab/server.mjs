@@ -1,6 +1,7 @@
 import { SpeechService, SpeechError } from "./lib/speech.mjs";
 import {FirstDayAgent} from './lib/first-day.mjs';
 import {DailyLifeAgent} from './lib/daily-life.mjs';
+import {eavesdropRoom, stageRealMeeting} from './lib/eavesdrop.mjs';
 import {dayConversation} from "./lib/daytime.mjs";
 import {localSongSubmit,DaySongDispatch} from "./lib/day-song-dispatch.mjs";
 import http from "node:http";
@@ -156,7 +157,7 @@ export function createServer({
     return {version:3,ref,worldId:world,contentRevision:cp.contentRevision,
       daily:cp.world.daily||null,
       broadcast:{...cp.broadcast,entries:[]},
-      world:{epoch:cp.world.epoch,day:cp.world.day,period:cp.world.period,hour:cp.world.hour,daily:cp.world.daily||null,actors:Object.fromEntries(Object.entries(cp.world.actors).map(([id,a])=>[id,{runtime_input_seq:a.runtime_input_seq||0,scene:a.scene}]))},
+      world:{epoch:cp.world.epoch,day:cp.world.day,period:cp.world.period,hour:cp.world.hour,daily:cp.world.daily||null,actors:Object.fromEntries(Object.entries(cp.world.actors).map(([id,a])=>[id,{runtime_input_seq:a.runtime_input_seq||0,scene:a.scene,info:{emotion:a.info?.emotion||"relaxed",world_suspicion:a.info?.world_suspicion??0}}]))},
       tasks:{state:cp.tasks.state,collaboration:cp.tasks.collaboration,definitions:cp.tasks.definitions},
       records:{action:cp.records.action.filter(a=>a.status==="pending"),event:cp.records.event.filter(e=>e.id.startsWith("story_"+world+"_")||e.visible?.includes("player")).map(e=>({id:e.id,epoch:e.epoch,seq:e.seq??0,hour:e.hour??0,kind:e.kind||"fact",speaker:e.speaker||"engine",recipient:e.recipient||"",channel:e.channel||"",location:e.location||"",text:e.text||"",visible:e.visible||[]}))}};
   };
@@ -173,7 +174,7 @@ export function createServer({
       seq: w.seq,
       responseRevision: w.responseRevision,
       checkpoint: JSON.stringify(w.syncMode==="reference-v1"&&!portable?referenceCheckpoint(world,checkpoint):checkpoint),
-      ...(w.syncMode==="reference-v1"&&extra.result?{...extra,result:{dialogue:extra.result.dialogue,expression:extra.result.expression||extra.expression}}:extra),
+      ...(w.syncMode==="reference-v1"&&extra.result?{...extra,result:{dialogue:extra.result.dialogue,expression:extra.result.expression||extra.expression,emotion:extra.result.info?.emotion||extra.result.emotion||null}}:extra),
     };
   };
   const checkRun = (input) => {
@@ -775,6 +776,10 @@ export function createServer({
             );
           } else if (url.pathname === "/api/game/daily/approach-consumed") {
             result = gameResponse(world, dailyLife.consumeApproach(world, p.actorId, p.day, p.period));
+          } else if (url.pathname === "/api/game/daily/stage-meeting") {
+            result = gameResponse(world, stageRealMeeting(engine, catalog, dailyLife, p));
+          } else if (url.pathname === "/api/game/eavesdrop") {
+            result = gameResponse(world, await eavesdropRoom(engine, catalog, provider, dailyLife, p));
           } else if (url.pathname === "/api/game/phone/reply") {
             result = gameResponse(world, await dailyLife.phoneReply(p));
           } else if (url.pathname === "/api/game/state")

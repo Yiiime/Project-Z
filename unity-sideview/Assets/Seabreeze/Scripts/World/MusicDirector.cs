@@ -134,6 +134,16 @@ namespace Seabreeze
                 float target = i == activeSource && activeTrack != null ? activeTrack.gain : 0;
                 envelopes[i] = Mathf.Lerp(fadeFrom[i], target, t);
                 sources[i].volume = envelopes[i] * masterGain;
+                var td = WorldTensionDirector.Instance;
+                float targetPitch = 1f;
+                if (td != null && (td.EffectiveTension >= 0.40f || td.GlitchBurst >= 0.12f))
+                {
+                    float drive = Mathf.InverseLerp(0.40f, 1f, td.EffectiveTension);
+                    float wow = Mathf.Sin(Time.unscaledTime * 1.85f) * 0.0085f * drive;
+                    float dip = -td.GlitchBurst * 0.048f;
+                    targetPitch = Mathf.Clamp(1f + wow + dip, 0.93f, 1.01f);
+                }
+                sources[i].pitch = Mathf.Lerp(sources[i].pitch, targetPitch, dt * 8f);
                 if (t >= 1 && i != activeSource && sources[i].isPlaying) sources[i].Stop();
             }
             if (t >= 1 && pendingTrack != null)

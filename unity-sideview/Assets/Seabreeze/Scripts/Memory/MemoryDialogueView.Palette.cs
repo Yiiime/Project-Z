@@ -78,6 +78,11 @@ namespace Seabreeze
                 sendSurface.color = day ? new Color(.84f, .88f, .97f, .68f) : new Color(1, 1, 1, .28f);
                 sendCaption.color = day ? DayInk : BubbleInk;
             }
+            if (attachSurface != null)
+            {
+                attachSurface.color = day ? new Color(.84f, .88f, .97f, .68f) : new Color(1, 1, 1, .28f);
+                if (attachIcon != null) attachIcon.color = day ? DayInk : BubbleInk;
+            }
             if (input != null)
             {
                 input.textComponent.color = input.caretColor = day ? DayInk : BubbleInk;

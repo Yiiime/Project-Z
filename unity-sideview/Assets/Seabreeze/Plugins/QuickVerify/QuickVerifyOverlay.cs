@@ -255,7 +255,11 @@ namespace Seabreeze.QuickVerify
             string actorsHere = s.Memory?.Spawner != null && s.Memory.Spawner.Actors.Count > 0
                 ? string.Join("、", s.Memory.Spawner.Actors.Where(a => a != null && a.IsPresent).Select(a => SevenCharacterCatalog.Name(a.npcId)))
                 : "无";
-            headerStateText.text = $"状态：{dayInfo} | 场景：{where} | 阶段：{phase}\n连接：{connMode} · {memStatus} | 同屏：{actorsHere}";
+            var td = WorldTensionDirector.Instance;
+            string tensionInfo = td != null
+                ? $" | 张力:{Mathf.RoundToInt(td.EffectiveTension * 100f)}%({WorldTensionDirector.TierLabel(td.CurrentTier)}) Z疑:{Mathf.RoundToInt(td.ZSuspicion)} 警:{Mathf.RoundToInt(td.CompanyAlert)}"
+                : "";
+            headerStateText.text = $"状态：{dayInfo} | 场景：{where} | 阶段：{phase}{tensionInfo}\n连接：{connMode} · {memStatus} | 同屏：{actorsHere}";
             footerStatusText.text = ctrl != null ? ctrl.LastActionStatus : "";
         }
 
@@ -445,6 +449,58 @@ namespace Seabreeze.QuickVerify
                 () => { ctrl?.SetSpeed(2f); RebuildTabContent(); }, 14f, Mathf.Approximately(cur, 2f) ? AccentBg : BtnBg);
             MakeBtn("Speed 4x", bodyContent, new Vector2(8f + 2 * (w3 + 6f), -y), new Vector2(w3, 38f), "4x 极速跑图",
                 () => { ctrl?.SetSpeed(4f); RebuildTabContent(); }, 14f, Mathf.Approximately(cur, 4f) ? AccentBg : BtnBg);
+            y += 50f;
+
+            var td = WorldTensionDirector.Instance;
+            y = SectionHeader(y, "★ 支柱 7 · 世界故障感官 & 对话微反应调试（零延迟沉浸演出）");
+            float curOvr = td != null ? td.DebugOverride : -1f;
+            float w5 = (488f - 24f) / 5f;
+            MakeBtn("Tension Auto", bodyContent, new Vector2(8f, -y), new Vector2(w5, 36f), "实时自动",
+                () => { td?.SetDebugOverride(-1f); RebuildTabContent(); }, 13.5f, curOvr < 0f ? HighlightBg : BtnBg);
+            MakeBtn("Tension 0", bodyContent, new Vector2(8f + (w5 + 6f), -y), new Vector2(w5, 36f), "平静 0%",
+                () => { td?.SetDebugOverride(0f); RebuildTabContent(); }, 13.5f, Mathf.Approximately(curOvr, 0f) ? AccentBg : BtnBg);
+            MakeBtn("Tension 35", bodyContent, new Vector2(8f + 2 * (w5 + 6f), -y), new Vector2(w5, 36f), "异样 35%",
+                () => { td?.SetDebugOverride(0.35f); RebuildTabContent(); }, 13.5f, Mathf.Approximately(curOvr, 0.35f) ? AccentBg : BtnBg);
+            MakeBtn("Tension 68", bodyContent, new Vector2(8f + 3 * (w5 + 6f), -y), new Vector2(w5, 36f), "裂痕 68%",
+                () => { td?.SetDebugOverride(0.68f); RebuildTabContent(); }, 13.5f, Mathf.Approximately(curOvr, 0.68f) ? WarnBg : BtnBg);
+            MakeBtn("Tension 95", bodyContent, new Vector2(8f + 4 * (w5 + 6f), -y), new Vector2(w5, 36f), "失控 95%",
+                () => { td?.SetDebugOverride(0.95f); RebuildTabContent(); }, 13.5f, Mathf.Approximately(curOvr, 0.95f) ? new Color(0.58f, 0.18f, 0.24f, 0.96f) : BtnBg);
+            y += 44f;
+
+            MakeBtn("Pulse Glitch", bodyContent, new Vector2(8f, -y), new Vector2(w3, 36f), "* 扫描线故障",
+                () => td?.TriggerAnomalyPulse(0.85f, AnomalyPulseKind.ScanlineTear, "CH-07  //  SIGNAL TEAR"), 13.5f, AccentBg);
+            MakeBtn("Pulse Flicker", bodyContent, new Vector2(8f + w3 + 6f, -y), new Vector2(w3, 36f), "* 摄影棚灯闪",
+                () => td?.TriggerAnomalyPulse(0.90f, AnomalyPulseKind.StudioFlicker, "STAGE-DOME  //  LAMP DIP"), 13.5f, AccentBg);
+            MakeBtn("Alert +25", bodyContent, new Vector2(8f + 2 * (w3 + 6f), -y), new Vector2(w3, 36f), "! 警戒 +25",
+                () => { td?.AddCompanyAlert(25f, "X-CORP  //  ALERT +25"); RebuildTabContent(); }, 13.5f, WarnBg);
+            y += 48f;
+
+            y = SectionHeader(y, "★ 支柱 2 · 拍照取证 & 贴墙声波偷听调试（验证真实同室 NPC）");
+            MakeBtn("Open Viewfinder", bodyContent, new Vector2(8f, -y), new Vector2(488f, 38f),
+                "[C] 打开侦探取景器（实景扫描线索框 → Space/P 咔嚓 → 对话左下角出示照片）",
+                () =>
+                {
+                    SetExpanded(false);
+                    PhotoCaptureService.Instance?.SetViewfinderOpen(true);
+                }, 14f, HighlightBg);
+            y += 44f;
+
+            MakeBtn("Stage Flower Meeting", bodyContent, new Vector2(8f, -y), new Vector2(w2, 40f),
+                "花店密谈(周伯伯+晴野) → 传至门外",
+                () =>
+                {
+                    SetExpanded(false);
+                    ctrl?.StageMeetingAndTeleportOutside(PlaceId.FlowerShop, PlaceId.Street, "xiaoxiaoqing", "zhou_bobo",
+                        "上午顺路来花店和晴野低声核对岛上照片与来客近况");
+                }, 13.5f, AccentBg);
+            MakeBtn("Stage Lab Meeting", bodyContent, new Vector2(8f + w2 + 8f, -y), new Vector2(w2, 40f),
+                "研究所密谈(周伯伯+阿星) → 传至门外",
+                () =>
+                {
+                    SetExpanded(false);
+                    ctrl?.StageMeetingAndTeleportOutside(PlaceId.ResearchInterior, PlaceId.Research, "axing", "zhou_bobo",
+                        "上山来研究所和阿星核对昨晚信号与设备异常记录");
+                }, 13.5f, AccentBg);
             return y + 50f;
         }
 

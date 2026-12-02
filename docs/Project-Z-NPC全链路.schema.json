@@ -404,11 +404,11 @@
   "x-source-files": [
     {
       "path": "unity-sideview/Assets/Seabreeze/Scripts/Memory/MemoryContracts.cs",
-      "sha256": "c78e0bd03a0c3073ab1d1a30255727af4ace1e55ad9eaf25bbe50f1ed8c56755"
+      "sha256": "8b4f0fcd583cd394b303bed616056bb1bda81e7f2b5a7fe41633ca764381afea"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/server.mjs",
-      "sha256": "cd7769f86e3461025118b1459f64bb36740e971186170f37320e8087f3683928"
+      "sha256": "acf4609c74265a4048ab3573a530ef775b9a814e9d82a489e44916efd81a0eb7"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/lib/engine.mjs",
@@ -440,7 +440,7 @@
     },
     {
       "path": "unity-sideview/Tools/live-service/server/shared/worker/agent-director.js",
-      "sha256": "f385aef90f9149991ecdbf394c2dc6d26f1058078d8927171281243a6915ce12"
+      "sha256": "ce26214baa1f9a50b04436c5a7397f56cc7857bde2d18582a74e87b5738ab001"
     },
     {
       "path": "unity-sideview/Tools/MemoryLab/content/current/actor-registry.json",

@@ -297,6 +297,23 @@ namespace Seabreeze
         {
             StartCoroutine(PostDailyRoutine(endpoint,request,complete,failed,timeoutSeconds,waitReadySeconds));
         }
+        public void PostEavesdrop(PlaceId roomPlace,string locationId,string[] actorIds,Action<MemoryReply> complete,Action<string> failed=null)
+        {
+            var req=RequestBase();
+            req.roomPlace=roomPlace.ToString();
+            req.locationId=locationId??"";
+            req.actorIds=actorIds??Array.Empty<string>();
+            PostDaily("/api/game/eavesdrop",req,complete,failed,40,10f);
+        }
+        public void PostStageMeeting(PlaceId roomPlace,string hostId,string visitorId,string reason,Action<MemoryReply> complete,Action<string> failed=null)
+        {
+            var req=RequestBase();
+            req.roomPlace=roomPlace.ToString();
+            req.hostId=hostId??"";
+            req.visitorId=visitorId??"";
+            req.reason=reason??"";
+            PostDaily("/api/game/daily/stage-meeting",req,complete,failed,15,10f);
+        }
         IEnumerator PostDailyRoutine(string endpoint,MemoryRequest request,Action<MemoryReply> complete,Action<string> failed,int timeoutSeconds,float waitReadySeconds)
         {
             int version=generation;

@@ -11,6 +11,12 @@ namespace Seabreeze
 {
     public sealed class NativeLiveHost : MonoBehaviour
     {
+        static int activeHosts;
+        public static bool IsActive => activeHosts > 0;
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() { activeHosts = 0; }
+
         readonly Dictionary<Camera, int> cameraMasks = new Dictionary<Camera, int>();
         LiveFeatureController feature;
         bool previousAudioPause, previousBackground, previousUnscaled, closing, restored;
@@ -20,6 +26,7 @@ namespace Seabreeze
             var root = new GameObject("Z Native Live");
             root.transform.SetParent(parent, false);
             var host = root.AddComponent<NativeLiveHost>();
+            activeHosts++;
             host.previousAudioPause = AudioListener.pause;
             host.previousBackground = Application.runInBackground;
             host.previousUnscaled = CubismTime.UseUnscaledTime;
@@ -78,6 +85,7 @@ namespace Seabreeze
         {
             if (restored) return;
             restored = true;
+            activeHosts = Mathf.Max(0, activeHosts - 1);
             AudioListener.pause = previousAudioPause;
             Application.runInBackground = previousBackground;
             CubismTime.UseUnscaledTime = previousUnscaled;

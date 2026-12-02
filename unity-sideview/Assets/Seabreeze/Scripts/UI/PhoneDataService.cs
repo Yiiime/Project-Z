@@ -26,9 +26,10 @@ namespace Seabreeze
     }
     public sealed class PhoneMemory
     {
-        public string Id, Title, Text, Place, DateLabel, ImagePath, ThumbnailPath;
+        public string Id, Title, Text, Place, DateLabel, ImagePath, ThumbnailPath, EvidenceId, EvidenceTitle;
         public string[] ActorIds = Array.Empty<string>();
-        public bool IsPhoto;
+        public string[] PresentedToActors = Array.Empty<string>();
+        public bool IsPhoto, IsEvidence, IsRecording;
     }
     public sealed class PhonePerson
     {
@@ -200,8 +201,9 @@ namespace Seabreeze
             foreach (var memory in memories)
             {
                 AppendSignature(signature, memory.Id, memory.Title, memory.Text, memory.Place, memory.DateLabel,
-                    memory.ImagePath, memory.ThumbnailPath, memory.IsPhoto ? "1" : "0");
+                    memory.ImagePath, memory.ThumbnailPath, memory.IsPhoto ? "1" : "0", memory.IsEvidence ? "1" : "0", memory.IsRecording ? "1" : "0");
                 AppendSignature(signature, memory.ActorIds);
+                AppendSignature(signature, memory.PresentedToActors ?? Array.Empty<string>());
             }
             foreach (var person in people)
             {
@@ -469,10 +471,36 @@ namespace Seabreeze
             foreach (var photo in state.phone.photos.AsEnumerable().Reverse())
                 memories.Add(new PhoneMemory
                 {
-                    Id = photo.id, Title = photo.title ?? "留住这一刻", Text = "按下快门时，眼前的风景。",
-                    Place = photo.place ?? "", DateLabel = DateLabel(photo.day, photo.period), IsPhoto = true,
+                    Id = photo.id,
+                    Title = photo.title ?? "留住这一刻",
+                    Text = !string.IsNullOrEmpty(photo.evidenceSummary) ? photo.evidenceSummary : "按下快门时，眼前的风景。",
+                    Place = photo.place ?? "",
+                    DateLabel = DateLabel(photo.day, photo.period),
+                    IsPhoto = true,
+                    IsEvidence = photo.isEvidence,
+                    EvidenceId = photo.evidenceId ?? "",
+                    EvidenceTitle = photo.evidenceTitle ?? "",
+                    ActorIds = photo.capturedActorIds ?? Array.Empty<string>(),
+                    PresentedToActors = photo.presentedToActors ?? Array.Empty<string>(),
                     ImagePath = PhotoCaptureService.ResolvePath(state.phone, photo.fileName),
                     ThumbnailPath = PhotoCaptureService.ResolvePath(state.phone, photo.thumbnailFileName)
+                });
+            foreach (var rec in (state.phone.recordings ?? new List<PhoneSavedRecording>()).AsEnumerable().Reverse())
+                memories.Add(new PhoneMemory
+                {
+                    Id = rec.id,
+                    Title = "[录音] " + (string.IsNullOrEmpty(rec.title) ? "隔墙听见的交谈" : rec.title),
+                    Text = !string.IsNullOrEmpty(rec.transcript) ? rec.transcript : (rec.summary ?? "隐约听见隔壁的对话。"),
+                    Place = !string.IsNullOrEmpty(rec.roomPlace) ? rec.roomPlace : (rec.place ?? ""),
+                    DateLabel = DateLabel(rec.day, rec.period),
+                    IsPhoto = false,
+                    IsEvidence = true,
+                    IsRecording = true,
+                    EvidenceId = rec.id,
+                    EvidenceTitle = rec.title ?? "隔墙录音",
+                    ActorIds = rec.actorIds ?? Array.Empty<string>(),
+                    PresentedToActors = rec.presentedToActors ?? Array.Empty<string>(),
+                    ImagePath = ""
                 });
             foreach (var memory in state.phone.memories.AsEnumerable().Reverse())
                 memories.Add(new PhoneMemory { Id = memory.id, Title = memory.title, Text = memory.text, Place = memory.place ?? "",
