@@ -4,7 +4,7 @@ export function validateLiveScene(input) {
   if(input==null)return null;
   if(!['arrival','first_evening','daily'].includes(input.mode)||typeof input.playerName!=='string'||
      !input.playerName.trim()||input.playerName.length>48||!Number.isSafeInteger(input.day)||input.day<1||
-     !/^[a-f0-9]{32}$/.test(input.worldId))throw Error('invalid_live_scene');
+     !/^(?:qv_(?:d1_)?)?[a-f0-9]{32}$/.test(input.worldId))throw Error('invalid_live_scene');
   return {mode:input.mode,playerName:input.playerName,worldId:input.worldId,day:input.day};
 }
 export function scenePrompt(scene) {

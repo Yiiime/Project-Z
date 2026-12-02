@@ -121,3 +121,23 @@ test('night prefetch rejects repeated lines but retains a new response on the sa
  assert(repeatedNightSpeech('广场那张照片是小海拍的，我提的小事他办得挺认真。',['小海真把广场第一张照片拍好了，我提的小事他办得挺认真。']));
  assert(!repeatedNightSpeech('沙滩那场烟花真好看，下次还想和朋友一起看。',['今天我在码头接到小海，带他认识了广场上的朋友。']));
 });
+
+test('daily day-2 scene accepts canonical 32-hex and legacy QuickVerify worldIds while rejecting malformed ids',()=>{
+ const hex='c7e4c4abf0e5455d91896df43306d03f';
+ for(const worldId of [hex,'qv_'+hex,'qv_d1_'+hex]){
+  const validated=validateLiveScene({mode:'daily',playerName:'阿明',worldId,day:2});
+  assert.equal(validated.worldId,worldId);
+  assert.equal(validated.day,2);
+ }
+ for(const bad of ['other','qv_short','qv_../'+hex,'QV_'+hex,'qv_d2_'+hex,'']){
+  assert.throws(()=>validateLiveScene({mode:'daily',playerName:'阿明',worldId:bad,day:2}),/invalid_live_scene/);
+ }
+});
+
+test('provider_daily_limit 429 from cloud budget surfaces typed agent_daily_limit error',async()=>{
+ const providers=new Providers({DEEPSEEK_API_KEY:'test-key'},{fetch:async()=>Response.json({error:{code:'provider_daily_limit',message:'provider_daily_limit'}},{status:429})});
+ await assert.rejects(
+  providers.generate('test',{kind:'review',requestId:crypto.randomUUID(),eventId:'ev1',context:{revision:1,publicEvents:[],sessionEvents:[],waiting_messages:[],candidate:{id:'c1',role:'host',speakerId:'Z',text:'晚上好。',intent:'speak',replyTo:[],evidenceIds:[]}}}),
+  err=>err.code==='agent_daily_limit'
+ );
+});

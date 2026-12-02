@@ -216,7 +216,7 @@ namespace Seabreeze.QuickVerify
                 playerName = ResolveActivePlayerName(),
                 place = targetPlace.ToString(),
                 playerX = 0f,
-                memory = new MemorySaveState { worldId = "qv_" + Guid.NewGuid().ToString("N") }
+                memory = new MemorySaveState { worldId = Guid.NewGuid().ToString("N") }
             };
             PopulateCompletedOnboarding(next, true);
             next.journal.Add($"第 {targetDay} 天 · {GameClock.PeriodName(targetPeriod)}\n通过 QuickVerify 测试外挂直达日常循环。");
@@ -337,7 +337,7 @@ namespace Seabreeze.QuickVerify
                 place = place.ToString(),
                 playerX = x,
                 firstDay = fd,
-                memory = new MemorySaveState { worldId = "qv_d1_" + Guid.NewGuid().ToString("N") }
+                memory = new MemorySaveState { worldId = Guid.NewGuid().ToString("N") }
             };
             foreach (var metId in fd.greeted)
             {

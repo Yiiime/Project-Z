@@ -527,7 +527,7 @@ async function generate(value,secret,options) {
     }
     const response=await options.fetch(ENDPOINT,{method:'POST',redirect:'manual',signal:controller.signal,headers:{'Content-Type':'application/json',Authorization:`Bearer ${secret}`},body:JSON.stringify({model:AGENT_BUNDLE.policy.host.model,thinking:{type:'disabled'},stream:streaming,max_tokens:release?160:value.kind==='quality'?60:value.kind==='repair'?400:value.kind==='topic'?400:value.kind==='review'?600:value.kind==='audience'?(character?1200:450):value.kind==='host'?2400:1200,temperature:0.55,response_format:{type:'json_object'},messages:[{role:'system',content:envelope.system},{role:'user',content:JSON.stringify(envelope.input)}]})});
     if(response.status===402)throw error(402,'agent_insufficient_balance','DeepSeek 余额不足，请补充额度后重新检查连接。');
-    if(!response.ok)throw error(response.status===429?429:502,'agent_provider_unavailable');
+    if(!response.ok){if(response.status===429){let errCode='';try{const errBody=JSON.parse(await readBounded(response.body,4096,controller.signal));errCode=typeof errBody?.error==='string'?errBody.error:errBody?.error?.code||'';}catch{}if(errCode==='provider_daily_limit')throw error(429,'agent_daily_limit','今日云端模型额度已达上限，请稍后再试或联系维护者调整配额。');}throw error(response.status===429?429:502,'agent_provider_unavailable');}
     const emitted=[];let header=null;
     const streamed=streaming?await readHostSse(response.body,controller.signal,content=>{
       const {fields,speechComplete}=hostStreamPrefix(content);

@@ -127,7 +127,7 @@ namespace Seabreeze
         public Task EndLive()
         {
             var done=new TaskCompletionSource<bool>();
-            if(LiveBinding==null){done.SetResult(true);return done.Task;}
+            if(LiveBinding==null||!isActiveAndEnabled){LiveBinding=null;done.SetResult(true);return done.Task;}
             var request=RequestBase();request.roomId=(string)LiveBinding["roomId"];request.roomToken=(string)LiveBinding["roomToken"];
             StartCoroutine(Send("/api/game/live/close",request,8,r=>{Accept(r,session.State.memory);LiveBinding=null;opened=true;done.TrySetResult(true);},e=>done.TrySetException(new Exception(e))));
             return done.Task;
