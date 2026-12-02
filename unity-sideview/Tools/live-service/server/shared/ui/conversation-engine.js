@@ -28,6 +28,7 @@ export class ConversationEngine extends LiveEngine {
     this._state.stage='free';this._state.stageLabel='和 Z 聊聊天';
     this.audience=new AudienceDirector({now:()=>this._clock, phase:()=>this._state.media?.kind==='singing'&&this._state.media.phase==='playing'?'performing':this._state.call?.active?'call':this._clock<15000?'opening':'chat',request:(p,o)=>this.client.generate(p.kind==='audience'?{...p,context:{...p.context,experience:'autonomous'}}:p,o),
       canPublish:()=>this.enabled&&this._started&&!this._destroyed&&!this._state.paused,
+      canGenerate:()=>!this._hasPendingPlayerChat(),
       canCommit:()=>!!this.audience.config.phases||!this.pending,
       canPreview:()=>this.handoffEnabled&&!this.pending&&!this.audiencePreview&&!this._unhandledInbox().some(m=>m.mine)&&!this._mediaPlaying()&&(!this._active||this.speechPlan?.result.action==='speak'&&this.speechPlan.result.continuation!=='await_event'),
       onSelected:preview=>this._selectAudiencePreview(preview),
@@ -46,7 +47,7 @@ export class ConversationEngine extends LiveEngine {
     Object.assign(this._state.agent,{enabled:this.enabled,errorCode:null,source:this.enabled?'ready':'local',capabilities:config.capabilities||[]});
     this._state.textMode=this.enabled?'provider':'local';this._state.textStatus=this.enabled?'ready':'local';this.nextWake=this._clock;this._emitState();}
   configureSpeech(director){this.speechAudio=director;director.addEventListener('preparation',({detail})=>this.audience.dialogue.log({stage:'host.audio.prepare',...detail}));}
-  _warmCandidate(requestId,result){if(['speak','tool'].includes(result?.action)&&typeof result.speech==='string'&&result.speech.length<=360&&TALENT_MOODS.includes(result.mood))return this.speechAudio?.warmSpeech(requestId,result.speech,result.mood,{delivery:result.delivery});return null;}
+  _warmCandidate(requestId,result){if(['speak','tool'].includes(result?.action)&&typeof result.speech==='string'&&result.speech.length<=360&&TALENT_MOODS.includes(result.mood)){const streaming=!this.sessionControl||this.sessionControl.normal;return this.speechAudio?.warmSpeech(requestId,result.speech,result.mood,{streaming,delivery:result.delivery});}return null;}
   _unhandledInbox(){const handled=new Set(this._active&&this.speechPlan?.speechId===this._active.id?this.speechPlan.result.handledIds:[]);return this.inbox.filter(m=>pendingFor(m,'z')&&!handled.has(m.id)).map(hostMessage);}
   _selectAudiencePreview(preview){
     this._cancelPreparation('audience_selected');
@@ -225,7 +226,8 @@ export class ConversationEngine extends LiveEngine {
     const sentenceReply=this._beginSentenceReply?.({controller,epoch,inbox,requestId,context,generationContext});
     try{
       this._waitingReceipts('pending',inbox);this._state.agent.source='pending';this._state.agent.errorCode=null;this._emitState();
-      let result=prepared?.result||await this.client.generate({requestId,kind:'host',eventId:requestId,message:'请决定直播下一步。',context},{signal:controller.signal,...(sentenceReply?{onSentence:sentenceReply.onSentence}:{})});
+      const onEarlySpeech=!prepared&&!sentenceReply&&(this.speechAudio?.enabled&&this.speechAudio?.available)?early=>{if(epoch===this.epoch&&!controller.signal.aborted&&!this._destroyed&&!this._state.paused)this._warmCandidate(requestId,early);}:undefined;
+      let result=prepared?.result||await this.client.generate({requestId,kind:'host',eventId:requestId,message:'请决定直播下一步。',context},{signal:controller.signal,...(sentenceReply?{onSentence:sentenceReply.onSentence}:{}),...(onEarlySpeech?{onEarlySpeech}:{})});
       if(epoch!==this.epoch||this._destroyed||this._state.paused)return;
       this._validateCallReply?.(result,context);
       const allowed=new Set(inbox.map(m=>m.id));
@@ -282,7 +284,7 @@ export class ConversationEngine extends LiveEngine {
       }else{if(this.audiencePreview?.status==='published')this.audiencePreview=null;this._acknowledge(result.handledIds,'z');this.session.apply(agendaUpdates,context.host.session);this.memory=String(result.memory||'').slice(0,800);}
       this.nextWake=this._clock+this._wakeDelay(result);
       this.failureStreak=0;this.validationFeedback=null;this._state.agent.errorCode=null;this._state.agent.validationReason=null;this._state.agent.source='deepseek';this._state.textStatus='ready';
-    }catch(error){sentenceReply?.abort();if(error.code==='agent_reply_stale'){if(epoch===this.epoch&&!controller.signal.aborted){this.nextWake=this._clock+350;if(this._state.call?.active)this.callNeedsTurn=true;}return;}if(epoch===this.epoch&&!this._destroyed&&!controller.signal.aborted){if(error.code==='agent_reply_repair_failed')this.callReviewBlocked=true;this.failureStreak++;this.validationFeedback=String(error.validationReason||error.code||'host_decision_unavailable').slice(0,160);const retryMs=this.callReviewBlocked?0:error.code==='agent_insufficient_balance'?60000:this.compactHostReview&&['agent_reply_not_approved','agent_invalid_reply'].includes(error.code)?350:this.failureStreak<=3?1000*2**(this.failureStreak-1):15000;this.audience.dialogue.log({stage:'host.request.failed',code:error.code||'host_decision_unavailable',retryMs});this._state.agent.errorCode=error.code||'host_decision_unavailable';this._state.agent.validationReason=error.validationReason||null;this._state.agent.source='unavailable';this._state.textStatus='fallback';this._waitingReceipts('failed',inbox);this.nextWake=this._clock+retryMs;}}
+    }catch(error){sentenceReply?.abort();if(error.code==='agent_reply_stale'){if(epoch===this.epoch&&!controller.signal.aborted){this.nextWake=this._clock+350;if(this._state.call?.active)this.callNeedsTurn=true;}return;}if(epoch===this.epoch&&!this._destroyed&&!controller.signal.aborted){if(error.code==='agent_reply_repair_failed')this.callReviewBlocked=true;this.failureStreak++;this.validationFeedback=String(error.validationReason||error.code||'host_decision_unavailable').slice(0,160);const retryMs=this.callReviewBlocked?0:['agent_insufficient_balance','agent_daily_limit'].includes(error.code)?60000:this.compactHostReview&&['agent_reply_not_approved','agent_invalid_reply'].includes(error.code)?350:this.failureStreak<=3?1000*2**(this.failureStreak-1):15000;this.audience.dialogue.log({stage:'host.request.failed',code:error.code||'host_decision_unavailable',retryMs});this._state.agent.errorCode=error.code||'host_decision_unavailable';this._state.agent.validationReason=error.validationReason||null;this._state.agent.source='unavailable';this._state.textStatus='fallback';this._waitingReceipts('failed',inbox);this.nextWake=this._clock+retryMs;}}
     finally{sentenceReply?.dispose();this.speechAudio?.dropWarmSpeech(requestId);if(this.pending===controller)this.pending=null;this._emitState();}
   }
   _waitingReceipts(status,messages=this.inbox){

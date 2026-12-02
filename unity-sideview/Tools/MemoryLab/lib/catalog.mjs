@@ -25,6 +25,12 @@ export class Catalog {
       this.graph[b].push(a);
     }
     this.prompts = new Map();
+    this.actorPrompts = new Map();
+    this.compactPrompts = new Map();
+    this.profiles = new Map();
+    this._sharedWorld = null;
+    this._worldDoc = null;
+    this._actorCommonDocs = null;
   }
   path(relative) {
     const p = resolve(this.root, relative);
@@ -57,19 +63,24 @@ export class Catalog {
     };
   }
   sharedWorld() {
-    return [
-      "# 岛上公开身份与地理（开局就知道）",
-      ...this.registry.actors.map((a) => {
-        const p = this.identity(a.actor_id);
-        return `${p.name}：${p.occupation}。${p.workplace_name ? "工作地点：" + p.workplace_name + "。" : ""}${p.home_name ? "住在" + p.home_name + "。" : ""}${p.public_note}`;
-      }),
-      ...this.map.layout,
-      this.map.navigation_boundary,
-      "常驻地点不是实时行踪；公开资料不包括别人幕后身份、私聊或当前计划。",
-    ].join("\n");
+    if (this._sharedWorld === null) {
+      this._sharedWorld = [
+        "# 岛上公开身份与地理（开局就知道）",
+        ...this.registry.actors.map((a) => {
+          const p = this.identity(a.actor_id);
+          return `${p.name}：${p.occupation}。${p.workplace_name ? "工作地点：" + p.workplace_name + "。" : ""}${p.home_name ? "住在" + p.home_name + "。" : ""}${p.public_note}`;
+        }),
+        ...this.map.layout,
+        this.map.navigation_boundary,
+        "常驻地点不是实时行踪；公开资料不包括别人幕后身份、私聊或当前计划。",
+      ].join("\n");
+    }
+    return this._sharedWorld;
   }
   profile(id) {
-    return readFileSync(this.path(this.actor(id).profile), "utf8");
+    if (!this.profiles.has(id))
+      this.profiles.set(id, readFileSync(this.path(this.actor(id).profile), "utf8"));
+    return this.profiles.get(id);
   }
   prompt(id) {
     if (!this.prompts.has(id))
@@ -79,11 +90,45 @@ export class Catalog {
           ...this.registry.common_documents.map((p) =>
             readFileSync(this.path(p), "utf8"),
           ),
-          readFileSync(this.path(this.actor(id).profile), "utf8"),
+          this.profile(id),
           this.sharedWorld(),
         ].join("\n\n"),
       );
     return this.prompts.get(id);
+  }
+  // Compact actor prompt for ActorRuntime: keeps all behavioral/social/memory/world
+  // rules and full character profile, omits only legacy interface.md (superseded by
+  // dynamic modelContract), and places shared docs first for cross-actor prefix caching.
+  actorPrompt(id) {
+    if (!this.actorPrompts.has(id)) {
+      if (this._actorCommonDocs === null) {
+        this._actorCommonDocs = this.registry.common_documents
+          .filter((p) => !(p.endsWith("/interface.md") || p === "interface.md"))
+          .map((p) => readFileSync(this.path(p), "utf8"));
+      }
+      this.actorPrompts.set(
+        id,
+        [...this._actorCommonDocs, this.sharedWorld(), this.profile(id)].join("\n\n"),
+      );
+    }
+    return this.actorPrompts.get(id);
+  }
+  compactPrompt(id) {
+    if (!this.compactPrompts.has(id)) {
+      if (this._worldDoc === null) {
+        const worldRel = this.registry.common_documents.find((p) =>
+          p.endsWith("/world.md") || p === "world.md",
+        );
+        this._worldDoc = worldRel ? readFileSync(this.path(worldRel), "utf8") : "";
+      }
+      this.compactPrompts.set(
+        id,
+        [this._worldDoc, this.sharedWorld(), this.profile(id)]
+          .filter(Boolean)
+          .join("\n\n"),
+      );
+    }
+    return this.compactPrompts.get(id);
   }
   route(from, to, graph = this.graph) {
     if (from === to) return [from];

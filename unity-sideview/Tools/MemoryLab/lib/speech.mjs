@@ -123,7 +123,7 @@ export async function readSpeechAudio(response, signal, onEvent = () => {}) {
 export class SpeechService {
   constructor({ config = loadSpeechConfig, fetch: request = globalThis.fetch, timeoutMs = 35000 } = {}) {
     this.config = config; this.fetch = request; this.timeoutMs = timeoutMs;
-    this.attempts = new Map(); this.active = new Map();
+    this.attempts = new Map(); this.active = new Map(); this.early = new Map();
   }
   status() {
     try { const c = this.config(); return { configured: !!(c.enabled && c.apiKey), enabled: c.enabled }; }
@@ -134,11 +134,89 @@ export class SpeechService {
       if ((!world || attempt.world === world) && (!conversation || attempt.conversation === conversation) && (!proposal || attempt.proposal === proposal)) {
         attempt.cancelled = true; attempt.controller.abort(); attempt.audio = null;
       }
+    if (!proposal) {
+      for (const [w, entry] of this.early)
+        if ((!world || w === world) && (!conversation || entry.attempt.conversation === conversation)) {
+          entry.attempt.cancelled = true; entry.attempt.controller.abort(); entry.attempt.audio = null;
+          this.early.delete(w);
+        }
+    }
+  }
+  _startUpstream(key, input, voice, payload, config, signal, onEvent) {
+    const controller = new AbortController();
+    const attempt = {
+      proposal: input.proposalId || "", world: input.worldId, conversation: input.conversationId,
+      controller, at: Date.now(), cancelled: false, events: [], listeners: new Set(onEvent ? [onEvent] : []),
+    };
+    this.active.set(key, attempt);
+    const disconnect = () => { attempt.cancelled = true; controller.abort(); };
+    signal?.addEventListener("abort", disconnect, { once: true });
+    if (signal?.aborted) disconnect();
+    let timedOut = false;
+    const timer = setTimeout(() => { timedOut = true; controller.abort(); }, this.timeoutMs);
+    attempt.promise = (async () => {
+      try {
+        if (controller.signal.aborted) throw new SpeechError("tts_cancelled");
+        const response = await this.fetch(ENDPOINT, {
+          method: "POST", redirect: "error", signal: controller.signal,
+          headers: {
+            "Content-Type": "application/json", "Accept": "text/event-stream", "X-Api-Key": config.apiKey,
+            "X-Api-Resource-Id": voice.resourceId, "X-Api-Request-Id": randomUUID(),
+          },
+          body: JSON.stringify(payload),
+        });
+        let eventBytes = 0;
+        const audio = await readSpeechAudio(response, controller.signal, (event) => {
+          if (controller.signal.aborted) throw new SpeechError("tts_cancelled");
+          eventBytes += JSON.stringify(event).length;
+          if (eventBytes > MAX_WIRE || attempt.events.length >= 4096) throw new SpeechError("tts_invalid_audio");
+          attempt.events.push(event);
+          for (const listener of attempt.listeners) listener(event);
+        });
+        if (controller.signal.aborted) throw new SpeechError("tts_cancelled");
+        attempt.audio = audio; return audio;
+      } catch (e) {
+        attempt.error = timedOut ? "tts_timeout" : controller.signal.aborted ? "tts_cancelled" : e instanceof SpeechError ? e.code : "tts_failed";
+        throw new SpeechError(attempt.error);
+      } finally {
+        clearTimeout(timer); signal?.removeEventListener("abort", disconnect); this.active.delete(key); attempt.listeners.clear(); attempt.promise = null;
+      }
+    })();
+    attempt.promise.catch(() => {});
+    return attempt;
+  }
+  prefetch(input) {
+    try {
+      const config = this.config();
+      if (!config.enabled || !config.apiKey || typeof config.apiKey !== "string" || /[\r\n]/.test(config.apiKey)) return;
+      const voice = config.voices[input.actorId];
+      const payload = speechPayload(voice, input.text, input.delivery);
+      const signature = JSON.stringify([input.runId, input.actorId, input.conversationId, input.text, speechDelivery(input.delivery).delivery || ""]);
+      const existing = this.early.get(input.worldId);
+      if (existing && existing.signature === signature && !existing.attempt.cancelled && !existing.attempt.error) return;
+      this.cancel(input.worldId);
+      if (this.active.size >= 4) return;
+      const earlyKey = `early:${input.worldId}:${randomUUID()}`;
+      const attempt = this._startUpstream(earlyKey, input, voice, payload, config, undefined, undefined);
+      this.early.set(input.worldId, { signature, attempt });
+    } catch {
+      // Best-effort prefetch; errors surface normally when synthesize() is called.
+    }
   }
   async synthesize(input, signal, onEvent) {
     if(signal?.aborted)throw new SpeechError("tts_cancelled");
     const key = [input.worldId,input.runId,input.proposalId].join(":");
     let attempt = this.attempts.get(key);
+    if (!attempt) {
+      const early = this.early.get(input.worldId);
+      const signature = JSON.stringify([input.runId, input.actorId, input.conversationId, input.text, speechDelivery(input.delivery).delivery || ""]);
+      if (early && early.signature === signature && !early.attempt.cancelled && !early.attempt.error) {
+        this.early.delete(input.worldId);
+        attempt = early.attempt;
+        attempt.proposal = input.proposalId;
+        this.attempts.set(key, attempt);
+      }
+    }
     if (attempt) {
       if (attempt.cancelled) throw new SpeechError("tts_cancelled");
       if (attempt.error) throw new SpeechError(attempt.error);
@@ -166,37 +244,8 @@ export class SpeechService {
       if (oldest) this.attempts.delete(oldest[0]);
       else throw new SpeechError("tts_rate_limited");
     }
-    const controller = new AbortController();
-    attempt = { proposal: input.proposalId, world: input.worldId, conversation: input.conversationId, controller, at: Date.now(), cancelled: false, events:[], listeners:new Set(onEvent?[onEvent]:[]) };
-    this.attempts.set(key,attempt); this.active.set(key,attempt);
-    const disconnect = () => { attempt.cancelled = true; controller.abort(); };
-    signal?.addEventListener("abort",disconnect,{once:true});
-    if (signal?.aborted) disconnect();
-    let timedOut = false;
-    const timer = setTimeout(()=>{timedOut=true;controller.abort();},this.timeoutMs);
-    attempt.promise = (async()=>{
-      try {
-        if (controller.signal.aborted) throw new SpeechError("tts_cancelled");
-        const response = await this.fetch(ENDPOINT,{method:"POST",redirect:"error",signal:controller.signal,
-          headers:{"Content-Type":"application/json","Accept":"text/event-stream","X-Api-Key":config.apiKey,
-            "X-Api-Resource-Id":voice.resourceId,"X-Api-Request-Id":randomUUID()},body:JSON.stringify(payload)});
-        let eventBytes=0;
-        const audio = await readSpeechAudio(response,controller.signal,event=>{
-          if(controller.signal.aborted)throw new SpeechError("tts_cancelled");
-          eventBytes+=JSON.stringify(event).length;
-          if(eventBytes>MAX_WIRE||attempt.events.length>=4096)throw new SpeechError("tts_invalid_audio");
-          attempt.events.push(event);
-          for(const listener of attempt.listeners)listener(event);
-        });
-        if (controller.signal.aborted) throw new SpeechError("tts_cancelled");
-        attempt.audio = audio; return audio;
-      } catch (e) {
-        attempt.error = timedOut ? "tts_timeout" : controller.signal.aborted ? "tts_cancelled" : e instanceof SpeechError ? e.code : "tts_failed";
-        throw new SpeechError(attempt.error);
-      } finally {
-        clearTimeout(timer);signal?.removeEventListener("abort",disconnect);this.active.delete(key);attempt.listeners.clear();
-      }
-    })();
-    try { return await attempt.promise; } finally { attempt.promise = null; }
+    attempt = this._startUpstream(key, input, voice, payload, config, signal, onEvent);
+    this.attempts.set(key, attempt);
+    return await attempt.promise;
   }
 }

@@ -37,7 +37,7 @@ export function hostEnvironment(config, locations, inherited = process.env) {
     ...safe, ...selectConfig(config),
     PATH: path.join(host, 'Runtime') + ':/usr/bin:/bin:/usr/sbin:/sbin',
     GAME_MODEL_API_KEY: config.DEEPSEEK_API_KEY,
-    GAME_MODEL_NAME: 'deepseek-chat',
+    GAME_MODEL_NAME: 'deepseek-flash',
     Z_TEAM_MODEL_CONFIG: path.join(host, 'Config/team-disabled.json'),
     Z_MEMORY_PORT: String(memoryPort), Z_UNITY_PORT: String(livePort),
     Z_MEMORY_CONFIG: path.join(runtime, 'config/model.json'),

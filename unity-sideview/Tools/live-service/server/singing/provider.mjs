@@ -27,7 +27,7 @@ export async function parseSongRequest(text,{secret,fetchImpl=fetch,signal}={}) 
 }
 export function singingInstruction(plan) {
   const target=`${plan.artist}《${plan.title}》${plan.version}的${plan.segment.description}${plan.segment.lyricStart?`，从“${plan.segment.lyricStart}”开始`:''}`;
-  return `请用Vivi 2.0原声，清唱${target}。先从曲库确认歌曲和片段，按原曲旋律歌词唱。第一句仅一条完整乐句，主歌不是副歌。不模仿原唱，不加伴奏、和声、开场白和结束语。找不到或不支持就说明，不替换范围。`;
+  return `用Vivi 2.0原声清唱${target}。按原曲旋律歌词，第一句仅一条乐句，主歌不是副歌，无伴奏和声开场白结束语，不支持请说明不替换范围。`;
 }
 // Reuses the proven Vivi duplex probe. This is a bounded offline generation,
 // not a claim that the provider exposes searchable song/segment evidence.

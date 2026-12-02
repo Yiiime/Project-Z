@@ -495,21 +495,21 @@ export class DailyLifeAgent {
       const approachActors = [];
       const errors = [];
 
-      for (const item of triggered) {
-        const snapshotWorld = this.engine.world(worldId);
-        if (!snapshotWorld.active || snapshotWorld.runId !== runId || snapshotWorld.day !== w.day || snapshotWorld.period !== w.period) {
-          break;
-        }
-        const stateBefore = ensureDailyState(snapshotWorld);
+      // Prepare and execute triggered actor LLM calls in parallel, then apply
+      // state updates deterministically in ranked order to preserve phone caps
+      // and timeline invariants.
+      const snapshotAtStart = this.engine.world(worldId);
+      const stateAtStart = ensureDailyState(snapshotAtStart);
+      const prepared = triggered.map((item) => {
         const actorId = item.actorId;
-        const slot = scheduledSlot(actorId, snapshotWorld.period);
+        const slot = scheduledSlot(actorId, snapshotAtStart.period);
         const coLocated = Boolean(item.coLocatedWithPlayer);
         const canSendPhone = options.force
           ? metSet.has(actorId)
-          : metSet.has(actorId) && stateBefore.sentPhoneCount < 2 && !stateBefore.sentActors.includes(actorId);
+          : metSet.has(actorId) && stateAtStart.sentPhoneCount < 2 && !stateAtStart.sentActors.includes(actorId);
 
         const basePrompt =
-          this.catalog.prompt(actorId) +
+          this.catalog.compactPrompt(actorId) +
           "\n现在是岛上的新时段，请根据你的人设、默认作息、与玩家的真实过往记忆和未完事项，决定本时段的自主安排与是否触达玩家。" +
           "\n严格遵守防幻觉边界：只依据给定的commitments、activeTasks、recentChat与当前作息场景，绝不捏造未发生的过往事件或虚构道具。";
 
@@ -523,11 +523,14 @@ export class DailyLifeAgent {
             "\n仅当canSendPhone为true，且你确实有自然的理由（如未完约定、委托跟进、昨日回响或邀约某处见面）想给玩家发一条手机消息时，填写phone_message:{title,text}（text为纯口语消息不超过120字）；否则phone_message填null。" +
             "\n输出JSON：{override_location, reason, approach_player, opening_line, phone_message}。";
 
-        let decision;
-        try {
-          decision = await this.generateJson(basePrompt + modeInstruction, {
-            day: snapshotWorld.day,
-            period: PERIOD_LABELS[snapshotWorld.period] || "上午",
+        return {
+          item,
+          actorId,
+          slot,
+          system: basePrompt + modeInstruction,
+          input: {
+            day: snapshotAtStart.day,
+            period: PERIOD_LABELS[snapshotAtStart.period] || "上午",
             coLocatedWithPlayer: coLocated,
             scheduled: slot
               ? {
@@ -542,11 +545,22 @@ export class DailyLifeAgent {
             recentChat: item.recentChat,
             canSendPhone,
             allowedLocations,
-          });
-        } catch (err) {
-          errors.push(err?.message || String(err));
+          },
+        };
+      });
+
+      const settled = await Promise.allSettled(
+        prepared.map((entry) => this.generateJson(entry.system, entry.input, 400)),
+      );
+
+      for (let i = 0; i < prepared.length; i++) {
+        const outcome = settled[i];
+        if (outcome.status === "rejected") {
+          errors.push(outcome.reason?.message || String(outcome.reason));
           continue;
         }
+        const decision = outcome.value;
+        const { actorId, slot } = prepared[i];
 
         const afterWorld = this.engine.world(worldId);
         if (!afterWorld.active || afterWorld.runId !== runId || afterWorld.day !== w.day || afterWorld.period !== w.period) {
@@ -724,7 +738,7 @@ export class DailyLifeAgent {
         .map((e) => ({ speaker: e.speaker, channel: e.channel, text: e.text }));
 
       const replyObj = await this.generateJson(
-        this.catalog.prompt(actorId) +
+        this.catalog.compactPrompt(actorId) +
           "\n玩家刚刚通过手机给你发来一条私聊消息。请以你的真实性格、当前所在位置和你们的实际过往记忆，用手机聊天的自然口吻回复。" +
           "\n注意：这是手机消息，只输出纯文字回复（不超过140字），不要夹带动作描写、括号旁白或未核实的承诺完成声明。" +
           "\n输出JSON：{reply}。",
@@ -738,7 +752,7 @@ export class DailyLifeAgent {
           knownFacts: facts.map((f) => f.summary),
           recentMessages: recent,
         },
-        400,
+        280,
       );
 
       const replyText = bounded(replyObj?.reply, 500) ? replyObj.reply.trim() : "";
@@ -856,7 +870,7 @@ export class DailyLifeAgent {
     let proposal;
     try {
       proposal = await this.generateJson(
-        this.catalog.prompt(actor) +
+        this.catalog.compactPrompt(actor) +
           "\n玩家正在问你有没有需要帮忙或一起做的岛上日常小事。请结合你的职业、当前时段与记忆，现场设计一项1至3步的小委托。" +
           "\n只允许使用capabilities中列出的(type, target)组合！不要捏造不存在的物品、修理或离岛承诺。" +
           "\n输出JSON：{title, description, steps:[{type, target, label}]}。这只是供你下一句台词选择offer_task的候选。",
@@ -867,6 +881,7 @@ export class DailyLifeAgent {
           capabilities,
           recent: this.engine.memory.history(w, actor, conversation, 6),
         },
+        420,
       );
     } catch {
       return;
