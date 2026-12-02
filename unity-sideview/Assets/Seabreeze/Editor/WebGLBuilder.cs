@@ -38,10 +38,15 @@ namespace Seabreeze.Editor
             PlayerSettings.WebGL.decompressionFallback = false;
             PlayerSettings.WebGL.nameFilesAsHashes = true;
             PlayerSettings.WebGL.dataCaching = true;
-            PlayerSettings.WebGL.debugSymbolMode = WebGLDebugSymbolMode.Off;
+            string symbols = (Environment.GetEnvironmentVariable("WEBGL_DEBUG_SYMBOLS") ?? "off").Trim().ToLowerInvariant();
+            PlayerSettings.WebGL.debugSymbolMode = symbols == "embedded"
+                ? WebGLDebugSymbolMode.Embedded
+                : symbols == "external"
+                    ? WebGLDebugSymbolMode.External
+                    : WebGLDebugSymbolMode.Off;
             PlayerSettings.WebGL.exceptionSupport = WebGLExceptionSupport.ExplicitlyThrownExceptionsOnly;
             PlayerSettings.WebGL.initialMemorySize = 64;
-            PlayerSettings.WebGL.maximumMemorySize = 1024;
+            PlayerSettings.WebGL.maximumMemorySize = 2048;
             PlayerSettings.WebGL.memoryGrowthMode = WebGLMemoryGrowthMode.Geometric;
             PlayerSettings.WebGL.template = "PROJECT:Seabreeze";
             PlayerSettings.SetManagedStrippingLevel(NamedBuildTarget.WebGL, ManagedStrippingLevel.Medium);

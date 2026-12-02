@@ -19,6 +19,8 @@ public sealed class CharacterPresenter:MonoBehaviour {
     Camera portraitCamera;CubismModel cubismModel;
     JObject config;bool textSpeaking;public LiveCharacterPerformance Performance{get;private set;}
     public AudioSource Audio;public bool Paused;public bool Ready{get;private set;}public RenderTexture Texture{get;private set;}
+    public delegate bool SpeechProbeDelegate(out float rms);
+    public SpeechProbeDelegate ExternalSpeechProbe;
     CubismPhysicsController physics;
     public ZPerformanceController ZPerformance { get; private set; }
     public Camera PortraitCamera => portraitCamera;
@@ -126,6 +128,13 @@ public sealed class CharacterPresenter:MonoBehaviour {
         ZPerformance.SetMotionAmplitudeMultiplier(Performance.Reduced?.25f:1f);
         if(Performance.Reduced)ZPerformance.SetGesture("none");
         if(physics!=null)physics.enabled=!Paused;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        float? speechLevel=null;bool speaking=false;
+        if(!Paused&&ExternalSpeechProbe!=null&&ExternalSpeechProbe(out float probeLevel)){speaking=true;speechLevel=probeLevel;}
+        else if(!Paused&&Audio!=null&&Audio.isPlaying){speaking=true;speechLevel=null;}
+        Performance.Step(Time.unscaledDeltaTime*1000,textSpeaking?(float?)null:speechLevel,speaking||textSpeaking);
+        ZPerformance.LiveSpeechMouth=speaking||textSpeaking;
+#else
         float level=0;bool speaking=Audio!=null&&Audio.isPlaying;
         if(!Paused&&speaking&&Audio.clip!=null){
             // Read the playing clip before output mute, matching the web analyser. Silent QA still animates lips.
@@ -133,6 +142,7 @@ public sealed class CharacterPresenter:MonoBehaviour {
         }
         Performance.Step(Time.unscaledDeltaTime*1000,textSpeaking?(float?)null:level,speaking||textSpeaking);
         ZPerformance.LiveSpeechMouth=speaking||textSpeaking;
+#endif
     }
     public void ApplyFrame(){
         if(!Ready)return;

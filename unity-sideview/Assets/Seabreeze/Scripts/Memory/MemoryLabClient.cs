@@ -29,9 +29,17 @@ namespace Seabreeze
         Coroutine speechRoutine;
         AudioSource speechSource;
         AudioClip speechClip;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        int webglSpeechStreamId;
+        bool webglSpeechStarted;
+#endif
         string speechConversation="",speechProposal="";
         public string SpeechStatus {get;private set;}="";
+#if UNITY_WEBGL && !UNITY_EDITOR
+        public bool SpeechPlaying => webglSpeechStreamId>0&&webglSpeechStarted;
+#else
         public bool SpeechPlaying => speechSource!=null&&speechSource.isPlaying;
+#endif
         public bool SpeechBusy {get;private set;}
         readonly float[] speechSamples=new float[512];
         public float SpeechAmplitude
@@ -39,9 +47,13 @@ namespace Seabreeze
             get
             {
                 if(!SpeechPlaying)return 0;
+#if UNITY_WEBGL && !UNITY_EDITOR
+                return Mathf.Clamp01(WebGLPlatformBridge.PcmStreamGetRms(webglSpeechStreamId)*8f);
+#else
                 speechSource.GetOutputData(speechSamples,0);
                 float energy=0;foreach(float sample in speechSamples)energy+=sample*sample;
                 return Mathf.Clamp01(Mathf.Sqrt(energy/speechSamples.Length)*8);
+#endif
             }
         }
         const int SpeechRate=24000,MaxSpeechSamples=2*1024*1024,SpeechPrebuffer=2400;
@@ -72,7 +84,11 @@ namespace Seabreeze
                 return Mathf.Clamp(Mathf.FloorToInt(estimated),0,Mathf.Max(0,spokenText.Length-(speechStreamComplete?0:1)));
             }
         }
+#if UNITY_WEBGL && !UNITY_EDITOR
+        public float SpeechPosition => webglSpeechStreamId>0?(float)WebGLPlatformBridge.PcmStreamGetPlayedSamples(webglSpeechStreamId)/SpeechRate:0;
+#else
         public float SpeechPosition => speechSource!=null&&speechClip!=null?(float)speechSource.timeSamples/speechClip.frequency:0;
+#endif
 
         int acknowledgedRevision;
         bool opened,opening,syncing,checking,focusing;int focusVersion;
@@ -383,6 +399,10 @@ namespace Seabreeze
             if(speechRoutine!=null){StopCoroutine(speechRoutine);speechRoutine=null;}
             if(speechSource!=null){speechSource.Stop();speechSource.clip=null;}
             if(speechClip!=null){Destroy(speechClip);speechClip=null;}
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if(webglSpeechStreamId>0){WebGLPlatformBridge.PcmStreamClose(webglSpeechStreamId);webglSpeechStreamId=0;}
+            webglSpeechStarted=false;
+#endif
             speechConversation=speechProposal="";SpeechBusy=false;SpeechStatus="";
             receivedSpeechSamples=subtitleTextCursor=0;speechStreamComplete=false;speechCues.Clear();
             SpeechFirstAudioMs=SpeechPlaybackStartMs=SpeechCompleteMs=-1;
@@ -415,6 +435,14 @@ namespace Seabreeze
                         {
                             var samples=DecodeSpeechSamples(packet.audio);
                             if(samples.Length==0||receivedSpeechSamples+samples.Length>MaxSpeechSamples)throw new InvalidDataException();
+#if UNITY_WEBGL && !UNITY_EDITOR
+                            if(webglSpeechStreamId<=0)
+                            {
+                                webglSpeechStreamId=WebGLPlatformBridge.PcmStreamOpen(SpeechRate);
+                                if(webglSpeechStreamId<=0)throw new InvalidDataException();
+                            }
+                            if(!WebGLPlatformBridge.PcmStreamPush(webglSpeechStreamId,samples,samples.Length))throw new InvalidDataException();
+#else
                             if(speechClip==null)
                             {
                                 speechClip=AudioClip.Create("NPC streamed dialogue",MaxSpeechSamples,1,SpeechRate,false);
@@ -422,6 +450,7 @@ namespace Seabreeze
                                 speechSource.clip=speechClip;
                             }
                             if(!speechClip.SetData(samples,receivedSpeechSamples))throw new InvalidDataException();
+#endif
                             receivedSpeechSamples+=samples.Length;
                             if(SpeechFirstAudioMs<0)SpeechFirstAudioMs=(float)clock.Elapsed.TotalMilliseconds;
                         }
@@ -456,16 +485,31 @@ namespace Seabreeze
                 if(!started&&receivedSpeechSamples>0&&(receivedSpeechSamples>=SpeechPrebuffer||speechStreamComplete)&&
                     (presentationReady==null||presentationReady()))
                 {
-                    speechSource.Play();started=true;SpeechPlaybackStartMs=(float)clock.Elapsed.TotalMilliseconds;SpeechStatus="正在说话…";
+#if UNITY_WEBGL && !UNITY_EDITOR
+                    WebGLPlatformBridge.PcmStreamSetVolume(webglSpeechStreamId,Mathf.Clamp01(AudioListener.volume));
+                    WebGLPlatformBridge.PcmStreamStart(webglSpeechStreamId);
+                    webglSpeechStarted=true;
+#else
+                    speechSource.Play();
+#endif
+                    started=true;SpeechPlaybackStartMs=(float)clock.Elapsed.TotalMilliseconds;SpeechStatus="正在说话…";
                 }
                 if(started)
                 {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                    WebGLPlatformBridge.PcmStreamSetVolume(webglSpeechStreamId,Mathf.Clamp01(AudioListener.volume));
+                    int played=WebGLPlatformBridge.PcmStreamGetPlayedSamples(webglSpeechStreamId);
+                    int remaining=receivedSpeechSamples-played;
+                    if(speechStreamComplete&&remaining<=0)break;
+                    SpeechStatus=!speechStreamComplete&&remaining<SpeechRate/10?"语音缓冲中…":"正在说话…";
+#else
                     int remaining=receivedSpeechSamples-speechSource.timeSamples;
                     if(speechStreamComplete&&(remaining<=0||(!paused&&!speechSource.isPlaying)))break;
                     // Keep the sample clock and captions frozen during a network underrun.
                     if(!paused&&!speechStreamComplete&&remaining<SpeechRate/10){speechSource.Pause();speechSource.timeSamples=Mathf.Min(speechSource.timeSamples,receivedSpeechSamples);paused=true;SpeechStatus="语音缓冲中…";}
                     if(paused&&(remaining>=SpeechPrebuffer||speechStreamComplete))
                     {speechSource.timeSamples=Mathf.Min(speechSource.timeSamples,Mathf.Max(0,receivedSpeechSamples-1));speechSource.UnPause();paused=false;SpeechStatus="正在说话…";}
+#endif
                 }
                 yield return null;
             }
@@ -474,6 +518,10 @@ namespace Seabreeze
             speechCancellation=null;SpeechBusy=false;SpeechStatus=failure??"";
             if(speechSource!=null){speechSource.Stop();speechSource.clip=null;}
             if(speechClip!=null){Destroy(speechClip);speechClip=null;}
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if(webglSpeechStreamId>0){WebGLPlatformBridge.PcmStreamClose(webglSpeechStreamId);webglSpeechStreamId=0;}
+            webglSpeechStarted=false;
+#endif
             speechRoutine=null;
             Debug.Log($"TTS timing: actor={actor} firstAudioMs={SpeechFirstAudioMs:F0} playbackStartMs={SpeechPlaybackStartMs:F0} completeMs={SpeechCompleteMs:F0}");
         }

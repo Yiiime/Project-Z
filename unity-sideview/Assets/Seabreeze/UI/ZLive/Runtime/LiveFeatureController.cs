@@ -23,7 +23,11 @@ public sealed partial class LiveFeatureController:MonoBehaviour {
     public Action<string> SessionEnded;
     bool sessionEndNotified;
     public void Configure(string serviceUrl,string gameSessionToken){pendingBase=serviceUrl;pendingToken=gameSessionToken;}
-    async void Start(){try{character=gameObject.AddComponent<CharacterPresenter>();character.Initialize();audioPlayer=gameObject.AddComponent<LiveAudioPlayer>();audioPlayer.Character=character;character.Audio=audioPlayer.Source;audioPlayer.Frame=NextFrame;audioPlayer.Receipt=Report;audioPlayer.Caption=SetHostCaption;gameObject.AddComponent<NativeRtcAudioReference>();BuildUI();BuildCompanionUI();audioPlayer.PresentationHeld=Preloading;if(Preloading)document.rootVisualElement.style.visibility=Visibility.Hidden;
+    async void Start(){try{character=gameObject.AddComponent<CharacterPresenter>();character.Initialize();audioPlayer=gameObject.AddComponent<LiveAudioPlayer>();audioPlayer.Character=character;character.Audio=audioPlayer.Source;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        character.ExternalSpeechProbe=audioPlayer.TryProbeWebGLSpeech;
+#endif
+        audioPlayer.Frame=NextFrame;audioPlayer.Receipt=Report;audioPlayer.Caption=SetHostCaption;gameObject.AddComponent<NativeRtcAudioReference>();BuildUI();BuildCompanionUI();audioPlayer.PresentationHeld=Preloading;if(Preloading)document.rootVisualElement.style.visibility=Visibility.Hidden;
         if (Seabreeze.CloudGameSession.Enabled)
         {
             if (Seabreeze.CloudGameSession.Current?.MemberId == null) throw new InvalidOperationException("请先完成团队登录。");

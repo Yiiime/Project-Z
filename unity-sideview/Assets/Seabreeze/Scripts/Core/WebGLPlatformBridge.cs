@@ -59,6 +59,14 @@ namespace Seabreeze
         [DllImport("__Internal")] static extern void SeabreezeWebGL_RevokeBlobUrl(string url);
         [DllImport("__Internal")] static extern void SeabreezeWebGL_StreamOpen(string id, string url, string method, string headersJson, string body, string gameObjectName);
         [DllImport("__Internal")] static extern void SeabreezeWebGL_StreamAbort(string id);
+        [DllImport("__Internal")] static extern int SeabreezeWebGL_PcmOpen(int sampleRate);
+        [DllImport("__Internal")] static extern int SeabreezeWebGL_PcmPush(int id, float[] samples, int sampleCount);
+        [DllImport("__Internal")] static extern void SeabreezeWebGL_PcmStart(int id);
+        [DllImport("__Internal")] static extern void SeabreezeWebGL_PcmPause(int id);
+        [DllImport("__Internal")] static extern void SeabreezeWebGL_PcmSetVolume(int id, float volume);
+        [DllImport("__Internal")] static extern int SeabreezeWebGL_PcmGetPlayedSamples(int id);
+        [DllImport("__Internal")] static extern float SeabreezeWebGL_PcmGetRms(int id);
+        [DllImport("__Internal")] static extern void SeabreezeWebGL_PcmClose(int id);
 #endif
 
         public static bool IsWebGLRuntime
@@ -156,6 +164,71 @@ namespace Seabreeze
         {
 #if UNITY_WEBGL && !UNITY_EDITOR
             if (!string.IsNullOrEmpty(url)) SeabreezeWebGL_RevokeBlobUrl(url);
+#endif
+        }
+
+        public static int PcmStreamOpen(int sampleRate)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return SeabreezeWebGL_PcmOpen(sampleRate);
+#else
+            return 0;
+#endif
+        }
+
+        public static bool PcmStreamPush(int id, float[] samples, int sampleCount)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (id <= 0 || samples == null || sampleCount <= 0) return false;
+            return SeabreezeWebGL_PcmPush(id, samples, sampleCount) != 0;
+#else
+            return false;
+#endif
+        }
+
+        public static void PcmStreamStart(int id)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (id > 0) SeabreezeWebGL_PcmStart(id);
+#endif
+        }
+
+        public static void PcmStreamPause(int id)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (id > 0) SeabreezeWebGL_PcmPause(id);
+#endif
+        }
+
+        public static void PcmStreamSetVolume(int id, float volume)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (id > 0) SeabreezeWebGL_PcmSetVolume(id, volume);
+#endif
+        }
+
+        public static int PcmStreamGetPlayedSamples(int id)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return id > 0 ? SeabreezeWebGL_PcmGetPlayedSamples(id) : 0;
+#else
+            return 0;
+#endif
+        }
+
+        public static float PcmStreamGetRms(int id)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            return id > 0 ? SeabreezeWebGL_PcmGetRms(id) : 0f;
+#else
+            return 0f;
+#endif
+        }
+
+        public static void PcmStreamClose(int id)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (id > 0) SeabreezeWebGL_PcmClose(id);
 #endif
         }
 

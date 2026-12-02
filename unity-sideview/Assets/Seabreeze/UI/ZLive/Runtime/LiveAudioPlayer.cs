@@ -16,12 +16,33 @@ public sealed partial class LiveAudioPlayer:MonoBehaviour {
     readonly SemaphoreSlim voiceGate=new SemaphoreSlim(1,1);
     int outputGeneration,stopGeneration;
     readonly HashSet<string> invalidatedClips=new HashSet<string>();
+#if UNITY_WEBGL && !UNITY_EDITOR
+    int activeWebglPcmId;
+    bool webglPcmStarted;
+    internal bool TryProbeWebGLSpeech(out float rms){
+        if(activeWebglPcmId>0&&webglPcmStarted&&!Paused){rms=Seabreeze.WebGLPlatformBridge.PcmStreamGetRms(activeWebglPcmId);return true;}
+        rms=0f;return false;
+    }
+    float EffectiveWebGLVolume()=>Source!=null&&!Source.mute?Mathf.Clamp01(Source.volume)*Mathf.Clamp01(AudioListener.volume):0f;
+    void CloseWebGLPcm(int id){
+        if(id>0)Seabreeze.WebGLPlatformBridge.PcmStreamClose(id);
+        if(id==activeWebglPcmId){activeWebglPcmId=0;webglPcmStarted=false;}
+    }
+#endif
     void OnEnable(){AudioSettings.OnAudioConfigurationChanged+=OutputChanged;}
     void OnDisable(){AudioSettings.OnAudioConfigurationChanged-=OutputChanged;}
     void OutputChanged(bool deviceChanged){outputGeneration++;foreach(var id in cache.Keys)invalidatedClips.Add(id);Debug.Log("ZLive audio: output configuration changed; device="+deviceChanged);}
     void Awake(){Source=gameObject.AddComponent<AudioSource>();Source.playOnAwake=false;Source.ignoreListenerPause=true;Source.loop=false;Source.spatialBlend=0;Source.volume=.85f;}
-    public void Pause(bool paused){if(Paused==paused)return;Paused=paused;if(paused)Source.Pause();else Source.UnPause();if(Character!=null)Character.Paused=paused;}
-    public void Stop(){CancelThinking();stopGeneration++;Source.Stop();RestoreFade();Character?.EndCue();}
+    public void Pause(bool paused){if(Paused==paused)return;Paused=paused;if(paused)Source.Pause();else Source.UnPause();
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if(activeWebglPcmId>0&&webglPcmStarted){if(paused)Seabreeze.WebGLPlatformBridge.PcmStreamPause(activeWebglPcmId);else Seabreeze.WebGLPlatformBridge.PcmStreamStart(activeWebglPcmId);}
+#endif
+        if(Character!=null)Character.Paused=paused;}
+    public void Stop(){CancelThinking();stopGeneration++;Source.Stop();
+#if UNITY_WEBGL && !UNITY_EDITOR
+        CloseWebGLPcm(activeWebglPcmId);
+#endif
+        RestoreFade();Character?.EndCue();}
     public async Task<AudioClip> Decode(JObject meta,CancellationToken cancel){string id=(string)meta["artifactId"];if(cache.TryGetValue(id,out var clip)&&!invalidatedClips.Contains(id))return clip;
         if(clip!=null){Destroy(clip);cache.Remove(id);}var bytes=await Transport.Artifact(id,cancel);cancel.ThrowIfCancellationRequested();string mime=(string)meta["contentType"],ext=mime=="audio/wav"?".wav":mime=="audio/mpeg"?".mp3":throw new Exception("unsupported_audio");
 #if UNITY_WEBGL && !UNITY_EDITOR
@@ -56,6 +77,29 @@ public sealed partial class LiveAudioPlayer:MonoBehaviour {
         float last=-1000,seconds=0,stalled=0,activeTime=0;
         int generation=outputGeneration,stoppedAt=stopGeneration,recoveries=0,previousSample=Source.timeSamples;
         int sampleCount=clip.samples,channels=clip.channels,frequency=clip.frequency;float duration=clip.length;seconds=previousSample/(float)frequency;
+#if UNITY_WEBGL && !UNITY_EDITOR
+        while(true) {
+            await Frame();cancel.ThrowIfCancellationRequested();if(stoppedAt!=stopGeneration)throw new OperationCanceledException();if(Paused)continue;
+            float delta=Time.unscaledDeltaTime;activeTime+=delta;
+            int sample=Source.timeSamples;
+            bool advanced=sample>previousSample;
+            if(advanced){seconds=sample/(float)frequency;previousSample=sample;stalled=0;}else stalled+=delta;
+            if(!Source.isPlaying&&((seconds>0&&seconds>=duration-.2f)||activeTime>=duration))break;
+            if(stalled>1.5f&&Source.isPlaying) {
+                if(recoveries++>=1)break;
+                Source.Stop();
+                Source.timeSamples=Mathf.Clamp(previousSample,0,Math.Max(0,sampleCount-1));
+                Source.Play();if(Paused)Source.Pause();
+                stalled=0;
+                continue;
+            }
+            float progressSeconds=seconds>0?seconds:Mathf.Min(duration,activeTime);
+            float ms=Mathf.Min(duration*1000,progressSeconds*1000);
+            string shown=titleOnly?text:PrefixAt(text,words,progressSeconds,duration);Caption?.Invoke(shown);
+            if(ms-last>=600){last=ms;var evidence=new JObject{{"status","progress"},{"positionMs",Mathf.RoundToInt(offset+ms)}};if(line<0)evidence["text"]=shown;await Receipt(command,evidence);}
+            if(activeTime>duration+5)throw new Exception("audio_timeout");
+        }
+#else
         // Device resets can invalidate dynamically decoded clips. Keep this clip's PCM
         // until playback ends so a reconnect can resume at the last confirmed sample.
         var pcm=new float[clip.samples*clip.channels];
@@ -72,9 +116,7 @@ public sealed partial class LiveAudioPlayer:MonoBehaviour {
             if(changed||stalled>.75f) {
                 if(recoveries++>=1)throw new Exception("audio_output_unavailable");
                 Source.Stop();
-#if !UNITY_WEBGL || UNITY_EDITOR
                 if(!changed&&!AudioSettings.Reset(AudioSettings.GetConfiguration()))throw new Exception("audio_output_unavailable");
-#endif
                 cancel.ThrowIfCancellationRequested();
                 var replacement=AudioClip.Create("Z recovered audio",sampleCount,channels,frequency,false);
                 if(!replacement.SetData(pcm,0)){Destroy(replacement);throw new Exception("audio_unreadable");}
@@ -91,10 +133,15 @@ public sealed partial class LiveAudioPlayer:MonoBehaviour {
             if(ms-last>=600){last=ms;var evidence=new JObject{{"status","progress"},{"positionMs",Mathf.RoundToInt(offset+ms)}};if(line<0)evidence["text"]=shown;await Receipt(command,evidence);}
             if(activeTime>duration+5)throw new Exception("audio_timeout");
         }
+#endif
         Caption?.Invoke(text);
     }
     static string SafePrefix(string text,int count){count=Mathf.Clamp(count,0,text.Length);if(count>0&&count<text.Length&&char.IsHighSurrogate(text[count-1]))count--;return text.Substring(0,count);}
     static string PrefixAt(string text,JArray words,float seconds,float duration){int cursor=0;if(words!=null&&words.Count>0){foreach(JObject w in words){string word=(string)w["word"];if(string.IsNullOrEmpty(word)||(float?)w["endTime"]>seconds)break;int at=text.IndexOf(word,cursor,StringComparison.Ordinal);if(at<0)break;cursor=at+word.Length;}return SafePrefix(text,cursor);}return SafePrefix(text,Mathf.FloorToInt(text.Length*seconds/duration));}
-    void OnDestroy(){foreach(var clip in cache.Values)if(clip!=null)Destroy(clip);cache.Clear();}
+    void OnDestroy(){
+#if UNITY_WEBGL && !UNITY_EDITOR
+        CloseWebGLPcm(activeWebglPcmId);
+#endif
+        foreach(var clip in cache.Values)if(clip!=null)Destroy(clip);cache.Clear();}
 }
 }

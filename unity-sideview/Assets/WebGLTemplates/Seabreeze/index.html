@@ -165,10 +165,12 @@
         try {
           var Ctx = window.AudioContext || window.webkitAudioContext;
           if (!Ctx) return;
-          var ctx = new Ctx();
+          var ctx = window.__seabreezeAudioCtx || (window.__seabreezeAudioCtx = new Ctx());
           if (ctx.state === "suspended") ctx.resume().catch(function () {});
         } catch (e) {}
       }
+      window.addEventListener("pointerdown", unlockBrowserAudio, { passive: true });
+      window.addEventListener("keydown", unlockBrowserAudio, { passive: true });
 
       function showError(text) {
         gateError.textContent = text || "";

@@ -41,7 +41,12 @@ public sealed partial class LiveFeatureController {
         var root=document.rootVisualElement;
         root.AddToClassList("room");
         root.styleSheets.Add(Resources.Load<StyleSheet>("live"));
-        root.style.unityFont=Resources.Load<Font>("Fonts/NotoSansSC-Regular");
+        var liveFont=Resources.Load<Font>("Fonts/NotoSansSC-Regular");
+        if(liveFont!=null){
+            root.style.unityFont=liveFont;
+            var sdf=UnityEngine.TextCore.Text.FontAsset.CreateFontAsset(liveFont);
+            root.style.unityFontDefinition=sdf!=null?FontDefinition.FromSDFFont(sdf):FontDefinition.FromFont(liveFont);
+        }
         muted=PlayerPrefs.GetInt("ZLive.Muted",0)==1;
         audioPlayer.Source.mute=muted;
         var panelRoot=root;
