@@ -130,7 +130,7 @@
   <script>
     (function () {
       var rawCdn = "__PROJECT_Z_CDN_BASE__";
-      var cdnBase = (rawCdn && rawCdn !== "__PROJECT_Z_CDN_BASE__") ? rawCdn.replace(/\/+$/, "") : "";
+      var cdnBase = (rawCdn && rawCdn.indexOf("__PROJECT_Z") !== 0) ? rawCdn.replace(/\/+$/, "") : "";
       var baseUrl = new URL("./", window.location.href).href.replace(/\/+$/, "");
       var apiBaseUrl = baseUrl + "/api";
       var assetBase = cdnBase || baseUrl;
