@@ -163,7 +163,128 @@ namespace Seabreeze
             var c=player;if(c==null||c.sending||!memory.Client.CanQueuePlayerInput||string.IsNullOrWhiteSpace(message))return;
             ReportIntroduction();
             memory.Client.StopSpeech();
-            c.playerTurns++; c.sending=true;c.started=Time.unscaledTime;memory.CommitLine(c.id,"player",c.first.npcId,message.Trim(),"","private_player_chat");StartCoroutine(PlayerReply(c));
+            string trimmed=message.Trim();
+            c.playerTurns++; c.sending=true;c.started=Time.unscaledTime;memory.CommitLine(c.id,"player",c.first.npcId,trimmed,"","private_player_chat");
+            memory.View?.TriggerPlayerMicroReaction(c.first.npcId,trimmed);
+            StartCoroutine(PlayerReply(c));
+        }
+        public void SendPlayerWithAttachment(string message, PhoneSavedPhoto photo, PhoneSavedRecording recording)
+        {
+            var c=player;if(c==null||c.sending||!memory.Client.CanQueuePlayerInput)return;
+            if(photo==null&&recording==null){SendPlayer(message);return;}
+            ReportIntroduction();
+            memory.Client.StopSpeech();
+            string trimmed=(message??"").Trim();
+            c.playerTurns++; c.sending=true; c.started=Time.unscaledTime;
+            string actorId=c.first.npcId;
+            string actorName=SevenCharacterCatalog.Name(actorId);
+            string loc=memory.Location(c.first);
+
+            if(photo!=null)
+            {
+                // Record presentation history on the player's phone photo
+                if(photo.presentedToActors==null)photo.presentedToActors=Array.Empty<string>();
+                if(!photo.presentedToActors.Contains(actorId))
+                    photo.presentedToActors=photo.presentedToActors.Concat(new[]{actorId}).ToArray();
+
+                string placeName=Enum.TryParse<PlaceId>(photo.place,out var pid)?GameUI.PlaceName(pid):(photo.place??"岛上");
+                string when=$"第{photo.day}天{GameClock.PeriodName((TimePeriod)Mathf.Clamp(photo.period,0,3))}";
+                string title=photo.isEvidence&&!string.IsNullOrEmpty(photo.evidenceTitle)?photo.evidenceTitle:(photo.title??"现场照片");
+                string summary=!string.IsNullOrEmpty(photo.evidenceSummary)?photo.evidenceSummary:"一张岛上实景照片。";
+                string actorsInFrame=photo.capturedActorIds!=null&&photo.capturedActorIds.Length>0
+                    ? "画面中实际入镜的人物："+string.Join("、",photo.capturedActorIds.Select(SevenCharacterCatalog.Name))+"。"
+                    : "";
+                // 1. Authoritative verified observation fact synced BEFORE the player's utterance
+                string factText=$"【当面出示实拍照片物证】{PlayerIdentity.DisplayName}向{actorName}当面递出了自己于{when}在{placeName}亲手拍下的照片「{title}」。画面实拍内容：{summary}{actorsInFrame}";
+                memory.Append(new MemoryEvent
+                {
+                    kind="observation",
+                    conversationId=c.id,
+                    title="当面出示实拍照片",
+                    text=factText,
+                    gist=$"玩家当面出示了在{placeName}拍下的照片「{title}」。",
+                    verified=true,
+                    observers=new[]{actorId,"player"},
+                    discloseTo=new[]{actorId,"player"},
+                    location=session.CurrentPlace.ToString(),
+                    locationId=loc
+                });
+                // 2. Render visual photo bubble locally & queue player utterance into MemoryLab
+                memory.View?.ShowPlayerPhotoLine(trimmed,photo);
+                string spoken=string.IsNullOrEmpty(trimmed)
+                    ? $"（向{actorName}出示照片「{title}」）你看看这张我在{placeName}拍到的照片。"
+                    : $"（向{actorName}出示照片「{title}」）{trimmed}";
+                memory.Append(new MemoryEvent
+                {
+                    kind="utterance",
+                    conversationId=c.id,
+                    speakerId="player",
+                    recipientId=actorId,
+                    text=spoken,
+                    proposalId="",
+                    channel="private_player_chat",
+                    observers=new[]{"player",actorId},
+                    location=session.CurrentPlace.ToString(),
+                    locationId=loc
+                });
+                session.Save();
+                session.NotifyChanged();
+                memory.View?.TriggerEvidenceMicroReaction(actorId,photo.evidenceId,photo.isEvidence);
+            }
+            else if(recording!=null)
+            {
+                if(recording.presentedToActors==null)recording.presentedToActors=Array.Empty<string>();
+                if(!recording.presentedToActors.Contains(actorId))
+                    recording.presentedToActors=recording.presentedToActors.Concat(new[]{actorId}).ToArray();
+
+                string roomName=Enum.TryParse<PlaceId>(recording.roomPlace,out var rpid)?GameUI.PlaceName(rpid):(recording.roomPlace??"隔壁房间");
+                string when=$"第{recording.day}天{GameClock.PeriodName((TimePeriod)Mathf.Clamp(recording.period,0,3))}";
+                string title=string.IsNullOrEmpty(recording.title)?(roomName+"的隔墙交谈"):recording.title;
+                string speakers=recording.actorIds!=null&&recording.actorIds.Length>0
+                    ? string.Join("与",recording.actorIds.Select(SevenCharacterCatalog.Name))
+                    : "房内两人";
+                string excerpt=!string.IsNullOrEmpty(recording.transcript)?recording.transcript:(recording.summary??"");
+                if(excerpt.Length>260)excerpt=excerpt.Substring(0,260)+"…";
+
+                // 1. Authoritative verified observation fact synced BEFORE the player's utterance
+                string recFact=$"【当面播放隔墙录音】{PlayerIdentity.DisplayName}向{actorName}当面播放了一段自己于{when}在{roomName}墙外录下的现场交谈（说话人：{speakers}）：{excerpt}";
+                memory.Append(new MemoryEvent
+                {
+                    kind="observation",
+                    conversationId=c.id,
+                    title="当面播放隔墙录音",
+                    text=recFact,
+                    gist=$"玩家当面播放了在{roomName}门外录下的{speakers}私下交谈录音。",
+                    verified=true,
+                    observers=new[]{actorId,"player"},
+                    discloseTo=new[]{actorId,"player"},
+                    location=session.CurrentPlace.ToString(),
+                    locationId=loc
+                });
+
+                // 2. Render audio evidence card bubble locally & queue player utterance
+                memory.View?.ShowPlayerRecordingLine(trimmed,recording);
+                string spoken=string.IsNullOrEmpty(trimmed)
+                    ? $"（播放{roomName}墙外录下的录音「{title}」）这是我在门外听见的原话，能解释一下吗？"
+                    : $"（播放{roomName}墙外录下的录音「{title}」）{trimmed}";
+                memory.Append(new MemoryEvent
+                {
+                    kind="utterance",
+                    conversationId=c.id,
+                    speakerId="player",
+                    recipientId=actorId,
+                    text=spoken,
+                    proposalId="",
+                    channel="private_player_chat",
+                    observers=new[]{"player",actorId},
+                    location=session.CurrentPlace.ToString(),
+                    locationId=loc
+                });
+                session.Save();
+                session.NotifyChanged();
+                memory.View?.TriggerEvidenceMicroReaction(actorId,recording.id,true);
+            }
+            StartCoroutine(PlayerReply(c));
         }
         IEnumerator PlayerReply(Conversation c)
         {
@@ -176,9 +297,15 @@ namespace Seabreeze
             {
                 memory.ShowResult(line);
                 string dialogue=line.result?.dialogue??line.text;string expression=line.result?.expression??line.expression;
+                string stateEmotion=(string)line.result?.info?["emotion"]??line.result?.emotion;
+                memory.View?.NotifyAuthoritativeReply(c.first.npcId,stateEmotion,expression);
                 if(!string.IsNullOrEmpty(dialogue)){memory.CommitLine(c.id,c.first.npcId,"player",dialogue,line.proposalId,"private_player_chat",expression);c.npcReplies++; c.lastEvidence=session.State.memory.outbox.LastOrDefault()?.id; CommittedNpcLines++;memory.View.FollowSpeech();memory.Client.Speak(line,c.id,c.first.npcId,()=>memory.View.ReadyForSpeech);}
                 else memory.Client.CommitDecision(line,c.first.npcId,new[]{c.first.npcId,"player"},request.locationId);
                 LastRecalledMemoryIds=line.recalledMemoryIds??Array.Empty<string>();
+            }
+            else
+            {
+                memory.View?.ClearMicroReaction();
             }
             c.sending=false;
         }

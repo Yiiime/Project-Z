@@ -12,11 +12,11 @@ const uuid = () => globalThis.crypto?.randomUUID?.() || 'xxxxxxxx-xxxx-4xxx-yxxx
 const copyEvent = event => JSON.parse(JSON.stringify(event));
 
 export class AudienceDirector {
-  constructor({request, publish, now = () => Date.now(), phase = () => 'chat', random = Math.random, config = {}, canPublish = () => true, canAdvance = () => true, canCommit = () => true, canPreview = () => true, onSelected = () => {}, onSelectionEnd = () => {}} = {}) {
+  constructor({request, publish, now = () => Date.now(), phase = () => 'chat', random = Math.random, config = {}, canPublish = () => true, canGenerate = () => true, canAdvance = () => true, canCommit = () => true, canPreview = () => true, onSelected = () => {}, onSelectionEnd = () => {}} = {}) {
     if (typeof request !== 'function' || typeof publish !== 'function') throw new TypeError('AudienceDirector requires request and publish callbacks');
     this.phase=phase;this.random=random;this.attempted=new Map();this.currentPhase=null;
     this.request = request; this.publish = publish; this.now = now;
-    this.canPublish = canPublish; this.canAdvance = canAdvance; this.canCommit=canCommit;this.canPreview=canPreview;this.onSelected=onSelected;this.onSelectionEnd=onSelectionEnd;this.selected=null;this.hostPreview=null;
+    this.canPublish = canPublish; this.canGenerate = canGenerate; this.canAdvance = canAdvance; this.canCommit=canCommit;this.canPreview=canPreview;this.onSelected=onSelected;this.onSelectionEnd=onSelectionEnd;this.selected=null;this.hostPreview=null;
     this.dialogue=new DialogueReview({request,now}); this.reviewPending=null;
     this.events = []; this.requests = new Map(); this.pool = []; this.candidates = []; this.generation = 0; this.nextPublishAt = 0;
     this.cooldowns = new Map(); this.recentTexts = []; this.recentMessages = []; this.seenEvents = [];
@@ -106,7 +106,7 @@ export class AudienceDirector {
     if(this.reviewPending && now>=this.reviewPending.expiresAt){this.reviewPending.controller.abort();this.reviewPending=null;}
     this.pool=this.pool.filter(next=>now<next.expiresAt);
     this._publishOne(now);this._reviewNext();
-    if (!this.events.length || now < this.nextRequestAt) return;
+    if (!this.events.length || now < this.nextRequestAt || !this.canGenerate()) return;
     const occupied=this.requests.size+this.pool.length+(this.selected?1:0);
     const slots=Math.min(this.config.maxConcurrent-this.requests.size,(this.pacing().maxPoolSize||this.config.maxPoolSize)-occupied);
     if(slots<=0)return;
@@ -136,7 +136,7 @@ export class AudienceDirector {
     Promise.resolve().then(() => {
       if (this.requests.get(request.payload.requestId) !== request || controller.signal.aborted) return null;
       return this.request(payload, {signal: controller.signal});
-    }).then(result => this._receive(request, result), error => {if(!request.controller.signal.aborted&&error?.code==='agent_insufficient_balance')this.nextRequestAt=Math.max(this.nextRequestAt,this.now()+60000);this._receive(request, null);});
+    }).then(result => this._receive(request, result), error => {if(!request.controller.signal.aborted&&['agent_insufficient_balance','agent_daily_limit'].includes(error?.code))this.nextRequestAt=Math.max(this.nextRequestAt,this.now()+60000);this._receive(request, null);});
   }
   async _receive(request, result) {
     if (this.requests.get(request.payload.requestId) !== request || request.token !== this.generation || request.controller.signal.aborted) return;

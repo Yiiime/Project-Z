@@ -62,8 +62,15 @@ namespace Seabreeze
             {
                 if (!this) return;
                 pending = false;
+                var detail = error.GetType().Name + ": " + error.Message +
+                    (error.InnerException != null ? " -> " + error.InnerException.GetType().Name + ": " + error.InnerException.Message : "");
+                Debug.LogWarning("[Seabreeze] 团队云端登录失败: " + detail);
+                bool fdExhausted = detail.IndexOf("Too many open files", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    detail.IndexOf("EMFILE", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                    detail.IndexOf("FD_SETSIZE", StringComparison.OrdinalIgnoreCase) >= 0;
                 message.text = error is OperationCanceledException ? "登录等待已结束，请重新连接。"
-                    : error is HttpRequestException ? "无法连接小岛服务，请检查网络后重试。"
+                    : fdExhausted ? "Unity 本地连接句柄已满，请重启 Unity 编辑器后重试。"
+                    : error is HttpRequestException ? "无法连接小岛服务，请检查网络或重启 Unity 后重试。"
                     : error is InvalidOperationException ? error.Message : "团队登录暂时不可用，请稍后重试。";
                 code.text = ""; open.gameObject.SetActive(false); copy.gameObject.SetActive(false); retry.gameObject.SetActive(true);
                 return;

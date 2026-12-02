@@ -20,7 +20,7 @@ namespace Seabreeze
         public bool IsAtTitle { get; internal set; }
         public bool HasResumeSave { get; private set; }
         bool overlay;
-        public bool NonPlayerInputBlocked => IsAtTitle || overlay || (FirstDay != null && FirstDay.BlocksInput) || (Dialogue && Dialogue.IsOpen);
+        public bool NonPlayerInputBlocked => IsAtTitle || overlay || (FirstDay != null && FirstDay.BlocksInput) || (Dialogue && Dialogue.IsOpen) || WallEavesdropController.IsAnyListening;
         public bool InputBlocked => NonPlayerInputBlocked || (Memory != null && Memory.PlayerChatOpen);
         public PlaceId CurrentPlace => State != null && Enum.TryParse(State.place, out PlaceId p) ? p : PlaceId.Street;
 

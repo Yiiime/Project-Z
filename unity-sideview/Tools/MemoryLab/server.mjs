@@ -1,6 +1,7 @@
 import { SpeechService, SpeechError } from "./lib/speech.mjs";
 import {FirstDayAgent} from './lib/first-day.mjs';
 import {DailyLifeAgent} from './lib/daily-life.mjs';
+import {eavesdropRoom, stageRealMeeting} from './lib/eavesdrop.mjs';
 import {dayConversation} from "./lib/daytime.mjs";
 import {localSongSubmit,DaySongDispatch} from "./lib/day-song-dispatch.mjs";
 import http from "node:http";
@@ -74,7 +75,7 @@ export function createServer({
     provider.set({
       provider: "deepseek",
       baseUrl: "https://api.deepseek.com",
-      model: process.env.GAME_MODEL_NAME || "deepseek-chat",
+      model: process.env.GAME_MODEL_NAME || "deepseek-flash",
       apiKey: process.env.GAME_MODEL_API_KEY,
     });
   if (
@@ -91,7 +92,7 @@ export function createServer({
     dailyLife = new DailyLifeAgent(engine, provider, catalog),
     token = randomBytes(24).toString("hex");
   const daySongs=songSubmit ? new DaySongDispatch(songSubmit) : null;
-  const liveRoom=new LiveRoom(engine), lab=createLab(engine), utterance=createUtteranceHandler(engine,firstDay,dailyLife);
+  const liveRoom=new LiveRoom(engine), lab=createLab(engine), utterance=createUtteranceHandler(engine,firstDay,dailyLife,speech);
   let background = false;
   const status = () => ({
     ok: true,
@@ -156,7 +157,7 @@ export function createServer({
     return {version:3,ref,worldId:world,contentRevision:cp.contentRevision,
       daily:cp.world.daily||null,
       broadcast:{...cp.broadcast,entries:[]},
-      world:{epoch:cp.world.epoch,day:cp.world.day,period:cp.world.period,hour:cp.world.hour,daily:cp.world.daily||null,actors:Object.fromEntries(Object.entries(cp.world.actors).map(([id,a])=>[id,{runtime_input_seq:a.runtime_input_seq||0,scene:a.scene}]))},
+      world:{epoch:cp.world.epoch,day:cp.world.day,period:cp.world.period,hour:cp.world.hour,daily:cp.world.daily||null,actors:Object.fromEntries(Object.entries(cp.world.actors).map(([id,a])=>[id,{runtime_input_seq:a.runtime_input_seq||0,scene:a.scene,info:{emotion:a.info?.emotion||"relaxed",world_suspicion:a.info?.world_suspicion??0}}]))},
       tasks:{state:cp.tasks.state,collaboration:cp.tasks.collaboration,definitions:cp.tasks.definitions},
       records:{action:cp.records.action.filter(a=>a.status==="pending"),event:cp.records.event.filter(e=>e.id.startsWith("story_"+world+"_")||e.visible?.includes("player")).map(e=>({id:e.id,epoch:e.epoch,seq:e.seq??0,hour:e.hour??0,kind:e.kind||"fact",speaker:e.speaker||"engine",recipient:e.recipient||"",channel:e.channel||"",location:e.location||"",text:e.text||"",visible:e.visible||[]}))}};
   };
@@ -173,7 +174,7 @@ export function createServer({
       seq: w.seq,
       responseRevision: w.responseRevision,
       checkpoint: JSON.stringify(w.syncMode==="reference-v1"&&!portable?referenceCheckpoint(world,checkpoint):checkpoint),
-      ...(w.syncMode==="reference-v1"&&extra.result?{...extra,result:{dialogue:extra.result.dialogue,expression:extra.result.expression||extra.expression}}:extra),
+      ...(w.syncMode==="reference-v1"&&extra.result?{...extra,result:{dialogue:extra.result.dialogue,expression:extra.result.expression||extra.expression,emotion:extra.result.info?.emotion||extra.result.emotion||null}}:extra),
     };
   };
   const checkRun = (input) => {
@@ -689,9 +690,10 @@ export function createServer({
             );
           } else if (url.pathname === "/api/game/utterance") {
             result=gameResponse(world,await utterance(p));
-            // Prepare sound for the proposed harbor greeting without publishing a
-            // dialogue receipt. Playback still requires the normal committed-line check.
-            if (w.firstDay?.phase === 'Harbor' && p.actorId === 'z' && p.channel === 'private_player_chat') {
+            // Prepare sound for opted-in private player replies (and Harbor greeting)
+            // without publishing a dialogue receipt. Playback still requires the normal
+            // committed-line check.
+            if (p.channel === 'private_player_chat' && (p.prefetchSpeech === true || (w.firstDay?.phase === 'Harbor' && p.actorId === 'z'))) {
               const proposal=store.record(result.proposalId);
               if(proposal?.world===world && proposal.runId===p.runId && proposal.output?.dialogue)
                 void speech.synthesize({worldId:world,runId:p.runId,proposalId:proposal.id,
@@ -774,6 +776,10 @@ export function createServer({
             );
           } else if (url.pathname === "/api/game/daily/approach-consumed") {
             result = gameResponse(world, dailyLife.consumeApproach(world, p.actorId, p.day, p.period));
+          } else if (url.pathname === "/api/game/daily/stage-meeting") {
+            result = gameResponse(world, stageRealMeeting(engine, catalog, dailyLife, p));
+          } else if (url.pathname === "/api/game/eavesdrop") {
+            result = gameResponse(world, await eavesdropRoom(engine, catalog, provider, dailyLife, p));
           } else if (url.pathname === "/api/game/phone/reply") {
             result = gameResponse(world, await dailyLife.phoneReply(p));
           } else if (url.pathname === "/api/game/state")

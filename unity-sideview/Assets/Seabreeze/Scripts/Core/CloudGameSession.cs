@@ -295,7 +295,8 @@ namespace Seabreeze
                     refresh = access = null;
                     throw new UnauthorizedAccessException("登录已过期或已撤销，请重新启动游戏。");
                 }
-                result.EnsureSuccessStatusCode();
+                if (!result.IsSuccessStatusCode)
+                    throw new InvalidOperationException($"团队登录服务暂未就绪（HTTP {(int)result.StatusCode}），请稍后重试。");
                 Accept(await result.Content.ReadAsStringAsync(), lifetime.Token);
             }
 #endif

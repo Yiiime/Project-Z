@@ -90,16 +90,16 @@ export class LiveRoom {
     if (arrivalStage) job.arrivalStage = arrivalStage;
     job.status = "live_prepared"; job.context = context; job.infoSchema = schema.$defs.info; this.engine.record("job", job);
     this.engine.runs.append(w, actor, "decision.requested", job.id, { context });
-    return { contextId: job.id, actorId: actor, prompt: this.engine.catalog.prompt(actor), context, infoSchema: schema.$defs.info, turnSchema: this.turnSchema(actor, schema.$defs.info, arrivalStage), contentVersion: this.engine.catalog.registry.pack_version };
+    return { contextId: job.id, actorId: actor, prompt: this.engine.catalog.compactPrompt(actor), context, infoSchema: schema.$defs.info, turnSchema: this.turnSchema(actor, schema.$defs.info, arrivalStage), contentVersion: this.engine.catalog.registry.pack_version };
   }
   propose(p) {
     const { w, room } = this.check(p), job = this.store.record(p.contextId);
     if (!job || job.experimentId !== w.id || job.epoch !== w.epoch || job.conversation !== room.id || job.status !== "live_prepared") throw new TurnError("直播角色回合失效");
     const context = job.context, raw = p.turn;
-    if (!this.engine.policy.ajv.compile(this.turnSchema(job.actor, job.infoSchema, job.arrivalStage))(raw))
+    if (!this.engine.policy.compileCached(this.turnSchema(job.actor, job.infoSchema, job.arrivalStage))(raw))
       throw new TurnError("直播三部分输出或动作字段不完整");
     if (!raw || Object.keys(raw).sort().join() !== "action,dialogue,info" || typeof raw.dialogue !== "string") throw new TurnError("直播只接收三部分角色输出");
-    const validInfo = this.engine.policy.ajv.compile(job.infoSchema);
+    const validInfo = this.engine.policy.compileCached(job.infoSchema);
     if (!validInfo(raw.info)) throw new TurnError("直播Info格式不符");
     for (const k of ["communication", "social_decision", "agenda_update", "task_participation", "task_followup"]) if (Object.hasOwn(raw.info, k)) throw new TurnError("直播不能执行岛上动作");
     if (!raw.action || (job.actor === "z" ? !["speak", "wait", "tool"].includes(raw.action.action) : !["send_danmaku", "wait"].includes(raw.action.type))) throw new TurnError("直播行动无效");

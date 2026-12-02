@@ -109,7 +109,7 @@ internal class CallMicrophone : IDisposable {
                     token.ThrowIfCancellationRequested();
                 }
                 if(!started && samples.Count>size*8)samples.RemoveRange(0,size);
-                if(started&&(quiet>=rate*.55f || samples.Count>=rate*19)){
+                if(started&&(quiet>=rate*.40f || samples.Count>=rate*19)){
                     int count=(int)((long)samples.Count*16000/rate);
                     var pcm=new byte[count*2];
                     for(int i=0;i<count;i++){

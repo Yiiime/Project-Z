@@ -30,6 +30,7 @@ namespace Seabreeze
         public FirstDayState firstDay;
         public string playerName = "";
         public int restActionDay, restActions;
+        public float companyAlert;
         public PhoneSaveState phone = new PhoneSaveState();
 
         public void Sanitize()
@@ -39,6 +40,7 @@ namespace Seabreeze
             playerName = PlayerIdentity.Normalize(playerName);
             if (restActionDay != day) { restActionDay = day; restActions = period >= 3 ? 4 : Math.Max(0, Math.Min(3, period)); }
             restActions = Math.Max(0, Math.Min(4, restActions));
+            companyAlert = float.IsNaN(companyAlert) || float.IsInfinity(companyAlert) ? 0f : Math.Max(0f, Math.Min(100f, companyAlert));
             period = Math.Max(0, Math.Min(3, period));
             if (flags == null) flags = new List<string>();
             if (journal == null) journal = new List<string>();

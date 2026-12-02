@@ -9,19 +9,60 @@ using UnityEngine.UI;
 
 namespace Seabreeze
 {
-    /// <summary>Captures the actual displayed frame, including the current conversation or phone.</summary>
+    /// <summary>Captures the actual displayed frame, binds real in-frame physical evidence, and stores Polaroid thumbnails.</summary>
     public sealed class PhotoCaptureService : MonoBehaviour
     {
+        public static PhotoCaptureService Instance { get; private set; }
+
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void ResetStatics() { Instance = null; }
+
         GameSession session;
+        CameraViewfinderOverlay viewfinder;
         bool capturing;
         float nextCapture;
         public bool IsCapturing => capturing;
+        public bool ViewfinderOpen => viewfinder != null && viewfinder.IsOpen;
+        public event Action<PhoneSavedPhoto> PhotoCaptured;
 
-        public void Initialize(GameSession owner) { session = owner; }
+        public void Initialize(GameSession owner)
+        {
+            if (Instance != null && Instance != this) { Destroy(this); return; }
+            Instance = this;
+            session = owner;
+            viewfinder = gameObject.AddComponent<CameraViewfinderOverlay>();
+            viewfinder.Initialize(owner, this);
+        }
+
+        void OnDestroy()
+        {
+            if (Instance == this) Instance = null;
+        }
+
+        public void ToggleViewfinder() => SetViewfinderOpen(!ViewfinderOpen);
+
+        public void SetViewfinderOpen(bool open)
+        {
+            viewfinder?.SetOpen(open);
+        }
 
         void Update()
         {
-            if (GameInput.Pressed(Key.P) && !TypingInField()) Capture();
+            if (TypingInField()) return;
+            if (GameInput.Pressed(Key.C) && session != null && !session.IsAtTitle && !session.InputBlocked && !(GameUI.Instance?.HasOverlay ?? false) && !NativeLiveHost.IsActive)
+            {
+                ToggleViewfinder();
+                return;
+            }
+            if (ViewfinderOpen)
+            {
+                if (GameInput.Pressed(Key.Escape)) { SetViewfinderOpen(false); return; }
+                if (GameInput.Pressed(Key.Space) || GameInput.Pressed(Key.P)) { Capture(); return; }
+            }
+            else if (GameInput.Pressed(Key.P))
+            {
+                Capture();
+            }
         }
 
         static bool TypingInField()
@@ -57,12 +98,24 @@ namespace Seabreeze
 
         IEnumerator CaptureFrame(SaveData owner)
         {
-            // Works while an overlay has paused scaled game time. No flash/toast contaminates the photo.
+            // Evaluate real visible physical targets BEFORE hiding viewfinder & snapping frame.
+            bool inWorldView = session != null && !session.IsAtTitle && !session.InputBlocked &&
+                !(GameUI.Instance?.HasOverlay ?? false) && !NativeLiveHost.IsActive;
+            var evidence = inWorldView ? EvidenceCatalog.EvaluateShutter(session, WorldDirector.Instance) : new FrameCaptureEvidence
+            {
+                SuggestedPhotoTitle = GameUI.PlaceName(session.CurrentPlace) + " · 留住这一刻",
+                EvidenceSummary = "按下快门时，眼前的画面。"
+            };
+            bool isNewHighImpact = evidence.IsEvidence && !EvidenceCatalog.HasCollected(owner.phone, evidence.EvidenceId);
+
+            // Hide viewfinder chrome during the exact screenshot frame so the saved PNG is pure.
+            viewfinder?.SetHiddenForShutter(true);
             yield return new WaitForEndOfFrame();
             Texture2D frame = null;
             Texture2D thumbnail = null;
             string path = null, thumbPath = null;
             bool recorded = false;
+            PhoneSavedPhoto savedPhoto = null;
             try
             {
                 if (session == null || session.State != owner || session.IsAtTitle) yield break;
@@ -79,17 +132,35 @@ namespace Seabreeze
                 Directory.CreateDirectory(Path.GetDirectoryName(path));
                 WriteAtomically(path, frame.EncodeToPNG());
                 WriteAtomically(thumbPath, thumbnail.EncodeToPNG());
-                owner.phone.photos.Add(new PhoneSavedPhoto
+                savedPhoto = new PhoneSavedPhoto
                 {
                     id = id, fileName = name, thumbnailFileName = thumbName,
-                    title = GameUI.PlaceName(session.CurrentPlace) + " · 留住这一刻",
+                    title = string.IsNullOrEmpty(evidence.SuggestedPhotoTitle) ? (GameUI.PlaceName(session.CurrentPlace) + " · 留住这一刻") : evidence.SuggestedPhotoTitle,
                     place = owner.place, day = owner.day, period = owner.period,
-                    capturedUtc = DateTime.UtcNow.ToString("o"), width = frame.width, height = frame.height
-                });
+                    capturedUtc = DateTime.UtcNow.ToString("o"), width = frame.width, height = frame.height,
+                    isEvidence = evidence.IsEvidence,
+                    evidenceId = evidence.EvidenceId ?? "",
+                    evidenceTitle = evidence.EvidenceTitle ?? "",
+                    evidenceSummary = evidence.EvidenceSummary ?? "",
+                    spotId = evidence.SpotId ?? "",
+                    capturedActorIds = evidence.CapturedActorIds ?? Array.Empty<string>(),
+                    presentedToActors = Array.Empty<string>()
+                };
+                owner.phone.photos.Add(savedPhoto);
                 recorded = true;
                 bool saved = session.Save();
                 session.NotifyChanged();
-                session.Story?.Notify(saved ? "咔嚓。照片已放进手机相册。" : "照片已拍下；存档暂未写入，请稍后手动保存。" );
+                AmbientAudio.Instance?.PlayCameraShutter(evidence.IsEvidence);
+                if (isNewHighImpact)
+                {
+                    var def = EvidenceCatalog.FindById(evidence.EvidenceId);
+                    if (def == null || def.HighImpact)
+                        WorldTensionDirector.Instance?.TriggerAnomalyPulse(0.28f, AnomalyPulseKind.SensitiveTopic, "EVIDENCE  //  CAPTURED");
+                }
+                string toast = evidence.IsEvidence
+                    ? $"★ 已取证「{evidence.EvidenceTitle}」· 对话时点相册图标可直接出示给岛民"
+                    : (saved ? "咔嚓。照片已放进手机相册。" : "照片已拍下；存档暂未写入，请稍后手动保存。");
+                session.Story?.Notify(toast);
             }
             catch (Exception exception)
             {
@@ -99,9 +170,15 @@ namespace Seabreeze
             }
             finally
             {
+                viewfinder?.SetHiddenForShutter(false);
                 if (frame != null) Destroy(frame);
                 if (thumbnail != null) Destroy(thumbnail);
                 capturing = false;
+            }
+            if (recorded && savedPhoto != null)
+            {
+                viewfinder?.ShowCaptureFeedback(savedPhoto, thumbPath);
+                PhotoCaptured?.Invoke(savedPhoto);
             }
         }
 

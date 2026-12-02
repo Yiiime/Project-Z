@@ -11,6 +11,9 @@ namespace Seabreeze
         Sprite dayArtwork, eveningArtwork;
         TimeOfDayMapArtwork periodArtwork;
         GameObject effects;
+        Color baseGlobalColor = Color.white;
+        float baseGlobalIntensity = .95f;
+        static readonly Color StudioCold = new Color(.78f, .90f, 1f, 1f);
         void Start()
         {
             stage = GetComponent<WorldScene>();
@@ -80,9 +83,28 @@ namespace Seabreeze
 
             Color[] colors = {new Color(.54f, .73f, 1, .025f), new Color(.96f, .73f, .38f, .035f), new Color(.28f, .2f, .5f, .12f), new Color(.04f, .09f, .25f, .39f)};
             tint.color = hasArtwork ? Color.clear : stage.place == PlaceId.Cafe ? colors[Mathf.Min(p, 2)] : colors[p];
-            global.color = p == 3 ? new Color(.55f, .68f, 1) : Color.white;
+            baseGlobalColor = p == 3 ? new Color(.55f, .68f, 1) : Color.white;
+            baseGlobalIntensity = .95f;
+            global.color = baseGlobalColor;
+            global.intensity = baseGlobalIntensity;
             if (fog != null)
                 fog.color = stage.place != PlaceId.Cafe && GameSession.Instance.Clock.WeatherLabel.Contains("薄雾") ? new Color(.64f, .75f, .8f, .2f) : Color.clear;
+        }
+
+        void LateUpdate()
+        {
+            if (global == null) return;
+            var td = WorldTensionDirector.Instance;
+            float flicker = td != null ? td.StudioFlickerFactor : 0f;
+            if (flicker <= .001f)
+            {
+                if (global.intensity != baseGlobalIntensity) global.intensity = baseGlobalIntensity;
+                if (global.color != baseGlobalColor) global.color = baseGlobalColor;
+                return;
+            }
+            float strobe = .5f + .5f * Mathf.Sin(Time.unscaledTime * 76f);
+            global.intensity = Mathf.Clamp(baseGlobalIntensity * (1f - flicker * (.12f + .14f * strobe)), .52f, 1.05f);
+            global.color = Color.Lerp(baseGlobalColor, StudioCold, flicker * .42f);
         }
 
         void OnDestroy()

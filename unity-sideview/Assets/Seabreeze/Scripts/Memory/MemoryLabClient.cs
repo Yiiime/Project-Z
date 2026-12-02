@@ -18,6 +18,8 @@ namespace Seabreeze
     {
         GameSession session;
         HttpClient http;
+        HttpClient speechHttp;
+        readonly object speechHttpLock=new object();
         readonly Dictionary<string,CancellationTokenSource> requests=new Dictionary<string,CancellationTokenSource>();
         readonly HashSet<string> runtimeSyncing=new HashSet<string>();
         readonly Dictionary<string,float> runtimeRetryAt=new Dictionary<string,float>();
@@ -42,7 +44,7 @@ namespace Seabreeze
                 return Mathf.Clamp01(Mathf.Sqrt(energy/speechSamples.Length)*8);
             }
         }
-        const int SpeechRate=24000,MaxSpeechSamples=2*1024*1024,SpeechPrebuffer=7200;
+        const int SpeechRate=24000,MaxSpeechSamples=2*1024*1024,SpeechPrebuffer=2400;
         int receivedSpeechSamples,subtitleTextCursor;bool speechStreamComplete;
         string spokenText="";float captionRate=5;
         readonly Dictionary<string,float> actorCaptionRates=new Dictionary<string,float>();
@@ -94,9 +96,26 @@ namespace Seabreeze
         public string Status => !Reachable?"记忆服务未连接":!Configured?"尚未配置模型":!Synchronized?"正在同步记忆":Time.unscaledTime<retryModelAt?"模型暂时不可用，稍后重试":Mode=="simulated"?"模拟模型验收":"模型已连接";
 #if UNITY_WEBGL && !UNITY_EDITOR
         bool TransportReady => true;
+        void ResetSpeechHttp(HttpClient broken) { }
 #else
         HttpClient EnsureHttp() => http ?? (http = new HttpClient(CloudGameSession.BusinessHandler(MemoryRuntimeConfig.Settings.serviceUrl, new HttpClientHandler { UseProxy=false,AllowAutoRedirect=false })) { Timeout=Timeout.InfiniteTimeSpan });
         bool TransportReady => EnsureHttp() != null;
+        HttpClient AcquireSpeechHttp()
+        {
+            lock(speechHttpLock)
+            {
+                return speechHttp ?? (speechHttp = new HttpClient(CloudGameSession.BusinessHandler(MemoryRuntimeConfig.Settings.serviceUrl, new HttpClientHandler { UseProxy=false,AllowAutoRedirect=false })) { Timeout=Timeout.InfiniteTimeSpan });
+            }
+        }
+        void ResetSpeechHttp(HttpClient broken)
+        {
+            HttpClient old=null;
+            lock(speechHttpLock)
+            {
+                if(broken==null||ReferenceEquals(speechHttp,broken)){old=speechHttp;speechHttp=null;}
+            }
+            try{old?.Dispose();}catch{}
+        }
 #endif
         public void Initialize(GameSession owner)
         {
@@ -135,7 +154,7 @@ namespace Seabreeze
         public Task EndLive()
         {
             var done=new TaskCompletionSource<bool>();
-            if(LiveBinding==null){done.SetResult(true);return done.Task;}
+            if(LiveBinding==null||!isActiveAndEnabled){LiveBinding=null;done.SetResult(true);return done.Task;}
             var request=RequestBase();request.roomId=(string)LiveBinding["roomId"];request.roomToken=(string)LiveBinding["roomToken"];
             StartCoroutine(Send("/api/game/live/close",request,8,r=>{Accept(r,session.State.memory);LiveBinding=null;opened=true;done.TrySetResult(true);},e=>done.TrySetException(new Exception(e))));
             return done.Task;
@@ -220,7 +239,11 @@ namespace Seabreeze
         public void Generate(string endpoint,MemoryRequest request,Action<MemoryReply> complete,Action<string> failed)
         {
             bool playerRequest=IsPlayerRequest(request);
-            if(playerRequest)LastError="";
+            if(playerRequest)
+            {
+                LastError="";
+                if(endpoint=="/api/game/utterance"&&AudioListener.volume>.01f)request.prefetchSpeech=true;
+            }
             if(!CanGenerateFor(request.actorId)){if(playerRequest)LastError="模型尚未就绪，请稍候。";failed("模型尚未就绪，请稍候。");return;}
             var state=session.State.memory;
             request.walkableLocations=SevenCharacterCatalog.Walkable(session.CurrentPlace);
@@ -282,6 +305,23 @@ namespace Seabreeze
         public void PostDaily(string endpoint,MemoryRequest request,Action<MemoryReply> complete,Action<string> failed=null,int timeoutSeconds=45,float waitReadySeconds=15f)
         {
             StartCoroutine(PostDailyRoutine(endpoint,request,complete,failed,timeoutSeconds,waitReadySeconds));
+        }
+        public void PostEavesdrop(PlaceId roomPlace,string locationId,string[] actorIds,Action<MemoryReply> complete,Action<string> failed=null)
+        {
+            var req=RequestBase();
+            req.roomPlace=roomPlace.ToString();
+            req.locationId=locationId??"";
+            req.actorIds=actorIds??Array.Empty<string>();
+            PostDaily("/api/game/eavesdrop",req,complete,failed,40,10f);
+        }
+        public void PostStageMeeting(PlaceId roomPlace,string hostId,string visitorId,string reason,Action<MemoryReply> complete,Action<string> failed=null)
+        {
+            var req=RequestBase();
+            req.roomPlace=roomPlace.ToString();
+            req.hostId=hostId??"";
+            req.visitorId=visitorId??"";
+            req.reason=reason??"";
+            PostDaily("/api/game/daily/stage-meeting",req,complete,failed,15,10f);
         }
         IEnumerator PostDailyRoutine(string endpoint,MemoryRequest request,Action<MemoryReply> complete,Action<string> failed,int timeoutSeconds,float waitReadySeconds)
         {
@@ -478,16 +518,18 @@ namespace Seabreeze
             catch(Exception error){Debug.LogWarning("TTS WebGL stream transport: "+error.GetType().Name);return cts.IsCancellationRequested?"语音已取消或等待超时。":"语音连接失败，文字对话可继续。";}
             finally{cts.Dispose();}
 #else
+            HttpClient client=null;
+            bool healthy=false;
             try
             {
-                // Each audio response owns its connection. Unity/Mono may leave a
-                // cancelled streaming connection unusable; never reuse it for another turn.
-                // The Node-to-provider HTTPS pool remains reusable across turns.
-                using(var speechHttp=new HttpClient(CloudGameSession.BusinessHandler(MemoryRuntimeConfig.Settings.serviceUrl, new HttpClientHandler { UseProxy=false,AllowAutoRedirect=false })) { Timeout=Timeout.InfiniteTimeSpan })
+                // Reuse the dedicated speech connection across cleanly completed turns to
+                // keep TLS warm; only discard and recreate it after cancellation or errors
+                // because Unity/Mono may leave an aborted streaming connection unusable.
+                client=AcquireSpeechHttp();
                 using(var request=new HttpRequestMessage(HttpMethod.Post,MemoryRuntimeConfig.Settings.serviceUrl+"/api/game/speech/stream"))
                 {
                     request.Headers.Add("X-Z-Memory","1");request.Content=new StringContent(JsonConvert.SerializeObject(input),Encoding.UTF8,"application/json");
-                    using(var response=await speechHttp.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cts.Token))
+                    using(var response=await client.SendAsync(request,HttpCompletionOption.ResponseHeadersRead,cts.Token))
                     using(var stream=await response.Content.ReadAsStreamAsync())
                     using(var cancellation=cts.Token.Register(()=>stream.Dispose()))
                     using(var reader=new StreamReader(stream,Encoding.UTF8))
@@ -512,12 +554,17 @@ namespace Seabreeze
                             else if(packet.type!="audio"&&packet.type!="subtitle")throw new InvalidDataException();
                             packets.Enqueue(packet);
                         }
+                        healthy=done;
                         return done?null:"语音返回不完整，文字对话可继续。";
                     }
                 }
             }
             catch(Exception error){Debug.LogWarning("TTS stream transport: "+error.GetType().Name);return cts.IsCancellationRequested?"语音已取消或等待超时。":"语音连接失败，文字对话可继续。";}
-            finally{cts.Dispose();}
+            finally
+            {
+                if(!healthy&&client!=null)ResetSpeechHttp(client);
+                cts.Dispose();
+            }
 #endif
         }
         static float[] DecodeSpeechSamples(MemorySpeechAudio audio)
@@ -595,6 +642,6 @@ namespace Seabreeze
             requests.Remove(key);cts.Dispose();
 #endif
         }
-        void OnDestroy(){StopSpeech(false);generation++;foreach(var c in requests.Values)c.Cancel();requests.Clear();http?.Dispose();}
+        void OnDestroy(){StopSpeech(false);generation++;foreach(var c in requests.Values)c.Cancel();requests.Clear();http?.Dispose();ResetSpeechHttp(null);}
     }
 }
