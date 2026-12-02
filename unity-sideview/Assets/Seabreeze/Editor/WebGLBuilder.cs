@@ -23,8 +23,18 @@ namespace Seabreeze.Editor
 
             Directory.CreateDirectory(output);
 
+            if (Environment.GetEnvironmentVariable("WEBGL_OPTIMIZE_TEXTURES") == "1")
+            {
+                ApplyWebGLTextureOverrides();
+            }
+
             // Production WebGL optimization settings (without mutating macOS standalone settings).
-            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Brotli;
+            string compression = (Environment.GetEnvironmentVariable("WEBGL_COMPRESSION") ?? "brotli").Trim().ToLowerInvariant();
+            PlayerSettings.WebGL.compressionFormat = compression == "gzip"
+                ? WebGLCompressionFormat.Gzip
+                : compression == "disabled"
+                    ? WebGLCompressionFormat.Disabled
+                    : WebGLCompressionFormat.Brotli;
             PlayerSettings.WebGL.decompressionFallback = false;
             PlayerSettings.WebGL.nameFilesAsHashes = true;
             PlayerSettings.WebGL.dataCaching = true;
@@ -77,14 +87,19 @@ namespace Seabreeze.Editor
         {
             int updated = 0;
             updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/CastMotion", 512, 65, true);
+            updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/PlayerMotion", 512, 65, true);
+            updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/ZhengyiMotion", 512, 65, true);
             updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/IslandMorning", 1024, 75, true);
             updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/IslandEvening", 1024, 75, true);
-            updated += OverrideFolderTextures("Assets/Seabreeze/Live2D/Models", 2048, 80, false);
+            updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art", 1024, 75, true, false);
+            updated += OverrideFolderTextures("Assets/Seabreeze/Art/Island", 1024, 75, true);
+            updated += OverrideFolderTextures("Assets/Seabreeze/UI/ZLive/Art", 1024, 75, false);
+            updated += OverrideFolderTextures("Assets/Seabreeze/Live2D/Models", 1024, 75, false);
             AssetDatabase.SaveAssets();
             Debug.Log($"[WebGLBuilder] 已更新 {updated} 张贴图的 WebGL 平台压缩覆写（不影响 macOS 桌面画质）。");
         }
 
-        static int OverrideFolderTextures(string folder, int maxSize, int quality, bool crunched)
+        static int OverrideFolderTextures(string folder, int maxSize, int quality, bool crunched, bool includeSubfolders = true)
         {
             if (!AssetDatabase.IsValidFolder(folder)) return 0;
             string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { folder });
@@ -95,6 +110,11 @@ namespace Seabreeze.Editor
                 foreach (string guid in guids)
                 {
                     string assetPath = AssetDatabase.GUIDToAssetPath(guid);
+                    if (!includeSubfolders)
+                    {
+                        string dir = Path.GetDirectoryName(assetPath)?.Replace('\\', '/');
+                        if (!string.Equals(dir, folder, StringComparison.Ordinal)) continue;
+                    }
                     var importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
                     if (importer == null) continue;
                     var settings = importer.GetPlatformTextureSettings("WebGL");

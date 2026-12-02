@@ -105,14 +105,28 @@ export async function uploadDirectoryToTos({
       }
     }
 
-    await client.putObjectFromFile({
-      bucket,
-      key,
-      filePath: item.full,
-      contentType: meta.contentType,
-      contentEncoding: meta.contentEncoding,
-      cacheControl: meta.cacheControl,
-    });
+    console.log(`  ↑ TOS [${(size / (1024 * 1024)).toFixed(2)} MB] ${key} (${meta.contentType}${meta.contentEncoding ? ', ' + meta.contentEncoding : ''})`);
+    if (size >= 20 * 1024 * 1024) {
+      await client.uploadFile({
+        bucket,
+        key,
+        file: item.full,
+        partSize: 10 * 1024 * 1024,
+        taskNum: 4,
+        contentType: meta.contentType,
+        contentEncoding: meta.contentEncoding,
+        cacheControl: meta.cacheControl,
+      });
+    } else {
+      await client.putObjectFromFile({
+        bucket,
+        key,
+        filePath: item.full,
+        contentType: meta.contentType,
+        contentEncoding: meta.contentEncoding,
+        cacheControl: meta.cacheControl,
+      });
+    }
     uploaded++;
     summary.push({key, size, ...meta, action: 'uploaded'});
   }

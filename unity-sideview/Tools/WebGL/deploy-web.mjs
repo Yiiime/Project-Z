@@ -37,7 +37,10 @@ const skipDeploy = args.has('--skip-deploy');
 const keepReleases = Number(process.env.WEB_KEEP_RELEASES || 3);
 
 const unityApp = process.env.UNITY_EDITOR_PATH || '/Applications/Unity/Hub/Editor/6000.3.27f1/Unity.app/Contents/MacOS/Unity';
-const webglModuleDir = path.resolve(path.dirname(unityApp), '../PlaybackEngines/WebGLSupport');
+const webglModuleCandidates = [
+  path.resolve(path.dirname(unityApp), '../PlaybackEngines/WebGLSupport'),
+  path.resolve(path.dirname(unityApp), '../../../PlaybackEngines/WebGLSupport'),
+];
 const buildOutput = path.resolve(process.env.WEBGL_BUILD_OUTPUT || path.join(unityDir, 'Builds/WebGL'));
 const cdnBaseUrl = (process.env.CDN_BASE_URL || '').trim().replace(/\/+$/, '');
 const tosPrefix = (process.env.TOS_PREFIX || 'project-z-web').replace(/^\/+|\/+$/g, '');
@@ -80,8 +83,8 @@ async function main() {
     if (!fs.existsSync(unityApp)) {
       throw new Error(`未找到 Unity 6000.3.27f1: ${unityApp}`);
     }
-    if (!fs.existsSync(webglModuleDir)) {
-      throw new Error(`Unity 6000.3.27f1 尚未安装 WebGL Build Support 模块 (${webglModuleDir})，请先在 Unity Hub 勾选安装。`);
+    if (!webglModuleCandidates.some(dir => fs.existsSync(dir))) {
+      throw new Error(`Unity 6000.3.27f1 尚未安装 WebGL Build Support 模块 (checked: ${webglModuleCandidates.join(', ')})，请先在 Unity Hub 勾选安装。`);
     }
     const buildEnv = {
       ...process.env,
@@ -149,7 +152,7 @@ async function main() {
     const rsyncArgs = ['-avz', '--delete'];
     if (cdnBaseUrl) {
       // Heavy compressed payloads live on Volcengine TOS + CDN; keep openclaw disk footprint tiny.
-      rsyncArgs.push('--exclude=Build/*.br', '--exclude=Build/*.gz', '--exclude=Videos/', '--exclude=ServerData/');
+      rsyncArgs.push('--exclude=Build/*.br', '--exclude=Build/*.gz', '--exclude=Videos/', '--exclude=StreamingAssets/', '--exclude=ServerData/');
     }
     rsyncArgs.push(`${buildOutput}/`, `${sshHost}:${releaseDir}/`);
 
