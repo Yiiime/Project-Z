@@ -17,6 +17,12 @@ export class Store {
       CREATE TABLE IF NOT EXISTS team_sessions (token_hash TEXT PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS game_archives (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS snapshot_blobs (id TEXT PRIMARY KEY, payload TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS snapshot_manifests (
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,
+        world_id TEXT NOT NULL,
+        ref TEXT NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS snapshot_manifests_world ON snapshot_manifests(world_id, seq);
       CREATE TABLE IF NOT EXISTS records (
         id TEXT PRIMARY KEY, experiment_id TEXT NOT NULL REFERENCES experiments(id),
         kind TEXT NOT NULL, seq INTEGER NOT NULL, payload TEXT NOT NULL);
@@ -150,8 +156,26 @@ export class Store {
         this.db.prepare("INSERT OR IGNORE INTO snapshot_blobs VALUES (?,?)").run(id,payload);return id;
       };
       const manifest={...checkpoint,records:Object.fromEntries(Object.entries(checkpoint.records).map(([kind,rows])=>[kind,rows.map(put)]))};
-      const ref=put(manifest);return ref;
+      const ref=put(manifest);
+      const worldId=String(checkpoint?.worldId||checkpoint?.world?.id||"");
+      this.db.prepare("INSERT INTO snapshot_manifests (world_id, ref) VALUES (?, ?)").run(worldId, ref);
+      this._freezeCount=(this._freezeCount||0)+1;
+      if(this._freezeCount%16===0)this.pruneSnapshotManifests(worldId, 8);
+      return ref;
     });
+  }
+  pruneSnapshotManifests(worldId, keepPerWorld = 8) {
+    const oldRows=this.db.prepare(
+      "SELECT seq, ref FROM snapshot_manifests WHERE world_id=? ORDER BY seq DESC LIMIT -1 OFFSET ?"
+    ).all(worldId, keepPerWorld);
+    if(!oldRows.length)return;
+    const delManifest=this.db.prepare("DELETE FROM snapshot_manifests WHERE seq=?");
+    for(const row of oldRows)delManifest.run(row.seq);
+    const activeRefs=new Set(
+      this.db.prepare("SELECT DISTINCT ref FROM snapshot_manifests").all().map(r=>r.ref)
+    );
+    const delBlob=this.db.prepare("DELETE FROM snapshot_blobs WHERE id=?");
+    for(const row of oldRows){if(!activeRefs.has(row.ref))delBlob.run(row.ref);}
   }
   thawCheckpoint(ref) {
     if(typeof ref!=="string"||!/^[a-f0-9]{64}$/.test(ref))throw Error("存档引用无效");
