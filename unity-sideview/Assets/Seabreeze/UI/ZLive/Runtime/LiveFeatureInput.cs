@@ -24,9 +24,89 @@ public sealed partial class LiveFeatureController {
         imeComposing=active;
     }
     void ReleaseInputKeyboard() {
+#if UNITY_WEBGL && !UNITY_EDITOR
+        CloseWebGLChatIme();
+#endif
         if(inputKeyboard!=null)inputKeyboard.onIMECompositionChange-=OnChatComposition;
         inputKeyboard=null;imeComposing=false;imeCommitFrame=-1;
     }
+
+#if UNITY_WEBGL && !UNITY_EDITOR
+    const string WebGLChatImeId = "zlive-chat";
+    bool webglChatImeOpen;
+
+    bool TryGetWebGLChatRect(out Rect norm) {
+        norm = default;
+        if (input == null || document == null || document.rootVisualElement == null) return false;
+        var rootRect = document.rootVisualElement.worldBound;
+        var wb = input.worldBound;
+        if (rootRect.width < 1f || rootRect.height < 1f || wb.width < 10f || wb.height < 10f) return false;
+        norm = new Rect(
+            Mathf.Clamp01(wb.x / rootRect.width),
+            Mathf.Clamp01(wb.y / rootRect.height),
+            Mathf.Clamp(wb.width / rootRect.width, 0.05f, 1f),
+            Mathf.Clamp(wb.height / rootRect.height, 0.02f, 1f));
+        return true;
+    }
+
+    void OpenWebGLChatIme() {
+        if (disposed || leaving || Preloading || chatCollapsed || !connected || SessionInputBlocked || input == null) return;
+        if (!TryGetWebGLChatRect(out var rect)) return;
+        webglChatImeOpen = true;
+        composer?.AddToClassList("focused");
+        int limit = (bool?)state?["call"]?["active"] == true ? 360 : 120;
+        Seabreeze.WebGLPlatformBridge.OpenImeInput(
+            WebGLChatImeId,
+            rect,
+            input.value ?? "",
+            input.textEdition?.placeholder ?? "和 Z 聊聊…",
+            limit,
+            "{\"bg\":\"rgba(22,28,44,0.96)\",\"color\":\"#f4f3f8\",\"border\":\"1px solid rgba(196,184,240,0.42)\",\"radius\":12,\"padding\":\"0 12px\",\"fontScale\":0.46}",
+            text => {
+                input.SetValueWithoutNotify(text ?? "");
+                inputRevision++;
+                RefreshSessionControls();
+            },
+            text => {
+                input.SetValueWithoutNotify(text ?? "");
+                inputRevision++;
+                RefreshSessionControls();
+                Send();
+            },
+            text => {
+                webglChatImeOpen = false;
+                input.SetValueWithoutNotify(text ?? "");
+                inputRevision++;
+                input.Blur();
+                composer?.RemoveFromClassList("focused");
+                RefreshSessionControls();
+            },
+            text => {
+                webglChatImeOpen = false;
+                input.SetValueWithoutNotify(text ?? "");
+                inputRevision++;
+                input.Blur();
+                composer?.RemoveFromClassList("focused");
+                RefreshSessionControls();
+            });
+    }
+
+    void CloseWebGLChatIme() {
+        if (!webglChatImeOpen) return;
+        webglChatImeOpen = false;
+        Seabreeze.WebGLPlatformBridge.CloseImeInput(WebGLChatImeId);
+    }
+
+    void TickWebGLChatIme() {
+        if (!webglChatImeOpen) return;
+        if (disposed || leaving || Preloading || chatCollapsed || !connected || SessionInputBlocked || input == null || input.panel == null) {
+            CloseWebGLChatIme();
+            return;
+        }
+        if (TryGetWebGLChatRect(out var rect))
+            Seabreeze.WebGLPlatformBridge.UpdateImeInputRect(WebGLChatImeId, rect);
+    }
+#endif
 
     void ConfigureChatInput() {
         BindInputKeyboard();
@@ -39,7 +119,13 @@ public sealed partial class LiveFeatureController {
             e.StopImmediatePropagation();Send();
         },TrickleDown.TrickleDown);
         input.RegisterCallback<FocusOutEvent>(_=>{if(imeComposing){imeComposing=false;imeCommitFrame=Time.frameCount;}});
+#if UNITY_WEBGL && !UNITY_EDITOR
+        input.RegisterCallback<FocusInEvent>(_=>OpenWebGLChatIme());
+        input.RegisterCallback<PointerDownEvent>(_=>OpenWebGLChatIme(), TrickleDown.TrickleDown);
+        input.schedule.Execute(()=>{BindInputKeyboard();UpdateChatInputLimit();TickWebGLChatIme();}).Every(100);
+#else
         input.schedule.Execute(()=>{BindInputKeyboard();UpdateChatInputLimit();}).Every(100);
+#endif
     }
 
     void UpdateChatInputLimit() {
@@ -68,6 +154,9 @@ public sealed partial class LiveFeatureController {
         input.maxLength=Math.Max(limit,text.Length);
         input.value=text;
         input.SelectRange(text.Length,text.Length);
+#if UNITY_WEBGL && !UNITY_EDITOR
+        if(webglChatImeOpen)Seabreeze.WebGLPlatformBridge.SetImeInputText(WebGLChatImeId,text);
+#endif
     }
 
     void RestoreFailedDraft(string text,int clearedRevision) {

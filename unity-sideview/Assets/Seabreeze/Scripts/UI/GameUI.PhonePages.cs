@@ -100,6 +100,13 @@ namespace Seabreeze
                 field.richText = false; field.text = phoneDraft; field.interactable = !sending;
                 field.onValueChanged.AddListener(v => phoneDraft = v);
                 field.onSubmit.AddListener(_ => SendPhoneReply(actorId));
+                WebGLPlatformBridge.BindTmpInput(
+                    field,
+                    "phone-chat-" + actorId,
+                    "{\"bg\":\"rgba(22,35,56,0.96)\",\"color\":\"#f5f2fa\",\"border\":\"1px solid rgba(200,210,235,0.32)\",\"radius\":12,\"padding\":\"0 10px\",\"fontScale\":0.5}",
+                    () => SendPhoneReply(actorId),
+                    null,
+                    () => !overlayBusy && !sending && IsPhonePage(overlayMode));
                 var sendBtn = PhoneButton(composer.transform, "Send phone reply", 258, 7, 70, 38, sending ? "…" : "发送", () => SendPhoneReply(actorId), 14, true);
                 sendBtn.interactable = !sending;
                 y += 66;

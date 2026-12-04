@@ -100,10 +100,9 @@
 <body>
   <div id="stage">
     <canvas id="unity-canvas" tabindex="-1"></canvas>
-  </div>
-
-  <div class="toolbar">
-    <button id="btn-fullscreen" type="button">全屏</button>
+    <div class="toolbar">
+      <button id="btn-fullscreen" type="button">全屏</button>
+    </div>
   </div>
 
   <div id="overlay">
@@ -156,9 +155,18 @@
       var unityInstance = null;
       var loadingStarted = false;
 
+      var stage = document.getElementById("stage");
       btnFullscreen.addEventListener("click", function () {
-        if (unityInstance) unityInstance.SetFullscreen(1);
-        else if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+        if (document.fullscreenElement) {
+          if (document.exitFullscreen) document.exitFullscreen();
+        } else if (stage && stage.requestFullscreen) {
+          stage.requestFullscreen();
+        } else if (unityInstance) {
+          unityInstance.SetFullscreen(1);
+        }
+      });
+      document.addEventListener("fullscreenchange", function () {
+        btnFullscreen.textContent = document.fullscreenElement ? "退出全屏" : "全屏";
       });
 
       function unlockBrowserAudio() {
@@ -205,7 +213,7 @@
           companyName: {{{ JSON.stringify(COMPANY_NAME) }}},
           productName: {{{ JSON.stringify(PRODUCT_NAME) }}},
           productVersion: {{{ JSON.stringify(PRODUCT_VERSION) }}},
-          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 1.5),
+          devicePixelRatio: Math.min(window.devicePixelRatio || 1, 2),
           matchWebGLToCanvasSize: true
         };
 

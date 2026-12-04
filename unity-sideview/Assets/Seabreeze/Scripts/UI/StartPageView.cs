@@ -317,6 +317,13 @@ namespace Seabreeze
                 label.color = main ? Color.white : new Color(.29f,.26f,.37f); label.alignment = TextAlignmentOptions.Center;
             }
             field.onSubmit.AddListener(_ => AcceptName());
+            WebGLPlatformBridge.BindTmpInput(
+                field,
+                "start-player-name",
+                "{\"bg\":\"rgba(232,227,242,0.98)\",\"color\":\"#2b3a4f\",\"border\":\"1px solid rgba(97,77,133,0.45)\",\"radius\":10,\"padding\":\"0 16px\",\"fontScale\":0.44}",
+                AcceptName,
+                CloseModal,
+                () => !busy && modal != null);
             field.text = ""; field.Select(); field.ActivateInputField();
         }
         public void ShowLoading() { busy = true; CloseModal(); menuGroup.alpha = 1; group.interactable = false; status.text = "海风正在捎来你的故事…"; }

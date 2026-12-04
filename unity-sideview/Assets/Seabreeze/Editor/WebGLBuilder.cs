@@ -90,21 +90,50 @@ namespace Seabreeze.Editor
         [MenuItem("Seabreeze/WebGL/Optimize WebGL Texture Overrides")]
         public static void ApplyWebGLTextureOverrides()
         {
+            string mode = (Environment.GetEnvironmentVariable("WEBGL_TEXTURE_QUALITY") ?? "lossless").Trim().ToLowerInvariant();
             int updated = 0;
-            updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/CastMotion", 512, 65, true);
-            updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/PlayerMotion", 512, 65, true);
-            updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/ZhengyiMotion", 512, 65, true);
-            updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/IslandMorning", 1024, 75, true);
-            updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/IslandEvening", 1024, 75, true);
-            updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art", 1024, 75, true, false);
-            updated += OverrideFolderTextures("Assets/Seabreeze/Art/Island", 1024, 75, true);
-            updated += OverrideFolderTextures("Assets/Seabreeze/UI/ZLive/Art", 1024, 75, false);
-            updated += OverrideFolderTextures("Assets/Seabreeze/Live2D/Models", 1024, 75, false);
+            if (mode == "compact")
+            {
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/CastMotion", 512, 65, true, TextureImporterCompression.Compressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/PlayerMotion", 512, 65, true, TextureImporterCompression.Compressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/ZhengyiMotion", 512, 65, true, TextureImporterCompression.Compressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/IslandMorning", 1024, 75, true, TextureImporterCompression.Compressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/IslandEvening", 1024, 75, true, TextureImporterCompression.Compressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art", 1024, 75, true, TextureImporterCompression.Compressed, false);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Art/Island", 1024, 75, true, TextureImporterCompression.Compressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/UI/ZLive/Art", 1024, 75, false, TextureImporterCompression.Compressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Live2D/Models", 1024, 75, false, TextureImporterCompression.Compressed);
+            }
+            else
+            {
+                // Lossless WebGL preset: keep all island maps (day/morning/evening) and primary Live2D models
+                // at full native resolution with zero crunch, while staying safely below WebGL's 2 GiB .data ceiling.
+                updated += OverrideFolderTextures("Assets/Seabreeze/Art/Island", 8192, 100, false, TextureImporterCompression.Uncompressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/IslandMorning", 8192, 100, false, TextureImporterCompression.Uncompressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/IslandEvening", 8192, 100, false, TextureImporterCompression.Uncompressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art", 4096, 100, false, TextureImporterCompression.Uncompressed, false);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/PlayerMotion", 2048, 100, false, TextureImporterCompression.Uncompressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/ZhengyiMotion", 2048, 100, false, TextureImporterCompression.Uncompressed);
+                // 961 street-walk frames (~260-480px tall on Retina); 512px non-crunched stays pixel-crisp without exceeding 2 GiB.
+                updated += OverrideFolderTextures("Assets/Seabreeze/Resources/Art/CastMotion", 512, 100, false, TextureImporterCompression.CompressedHQ);
+                // Active Live2D models at full 4096x4096 native resolution, zero crunch.
+                updated += OverrideFolderTextures("Assets/Seabreeze/Live2D/Models", 4096, 100, false, TextureImporterCompression.CompressedHQ);
+                updated += OverrideFolderTextures("Assets/Seabreeze/Live2D/Models/ZFinal-v03", 4096, 100, false, TextureImporterCompression.Uncompressed);
+                // Legacy fallback Live2D assets unused when ZFinal-v03 is present.
+                updated += OverrideFolderTextures("Assets/Seabreeze/Live2D/Models/Z", 2048, 85, false, TextureImporterCompression.Compressed);
+                updated += OverrideFolderTextures("Assets/Seabreeze/UI/ZLive/Art", 2048, 85, false, TextureImporterCompression.Compressed);
+            }
             AssetDatabase.SaveAssets();
-            Debug.Log($"[WebGLBuilder] 已更新 {updated} 张贴图的 WebGL 平台压缩覆写（不影响 macOS 桌面画质）。");
+            Debug.Log($"[WebGLBuilder] 已更新 {updated} 张贴图的 WebGL 平台画质覆写 (mode={mode}，不影响 macOS 桌面画质)。");
         }
 
-        static int OverrideFolderTextures(string folder, int maxSize, int quality, bool crunched, bool includeSubfolders = true)
+        static int OverrideFolderTextures(
+            string folder,
+            int maxSize,
+            int quality,
+            bool crunched,
+            TextureImporterCompression compression,
+            bool includeSubfolders = true)
         {
             if (!AssetDatabase.IsValidFolder(folder)) return 0;
             string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { folder });
@@ -126,13 +155,14 @@ namespace Seabreeze.Editor
                     bool changed = !settings.overridden ||
                                    settings.maxTextureSize != maxSize ||
                                    settings.compressionQuality != quality ||
-                                   settings.crunchedCompression != crunched;
+                                   settings.crunchedCompression != crunched ||
+                                   settings.textureCompression != compression;
                     if (!changed) continue;
                     settings.name = "WebGL";
                     settings.overridden = true;
                     settings.maxTextureSize = maxSize;
                     settings.format = TextureImporterFormat.Automatic;
-                    settings.textureCompression = TextureImporterCompression.Compressed;
+                    settings.textureCompression = compression;
                     settings.crunchedCompression = crunched;
                     settings.compressionQuality = quality;
                     importer.SetPlatformTextureSettings(settings);

@@ -7,7 +7,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.Networking;
 
 namespace Seabreeze
@@ -67,6 +69,10 @@ namespace Seabreeze
         [DllImport("__Internal")] static extern int SeabreezeWebGL_PcmGetPlayedSamples(int id);
         [DllImport("__Internal")] static extern float SeabreezeWebGL_PcmGetRms(int id);
         [DllImport("__Internal")] static extern void SeabreezeWebGL_PcmClose(int id);
+        [DllImport("__Internal")] static extern void SeabreezeWebGL_ImeOpen(string id, float xNorm, float yNorm, float wNorm, float hNorm, string text, string placeholder, int maxLength, string styleJson, string gameObjectName);
+        [DllImport("__Internal")] static extern void SeabreezeWebGL_ImeUpdateRect(string id, float xNorm, float yNorm, float wNorm, float hNorm);
+        [DllImport("__Internal")] static extern void SeabreezeWebGL_ImeSetText(string id, string text);
+        [DllImport("__Internal")] static extern void SeabreezeWebGL_ImeClose(string id);
 #endif
 
         public static bool IsWebGLRuntime
@@ -232,6 +238,73 @@ namespace Seabreeze
 #endif
         }
 
+        public static bool IsImeInputOpen
+        {
+            get
+            {
+#if UNITY_WEBGL && !UNITY_EDITOR
+                return dispatcher != null && dispatcher.HasActiveIme;
+#else
+                return false;
+#endif
+            }
+        }
+
+        public static void OpenImeInput(
+            string id,
+            Rect normalizedCanvasRect,
+            string text,
+            string placeholder,
+            int maxLength,
+            string styleJson,
+            Action<string> onChange,
+            Action<string> onSubmit,
+            Action<string> onBlur,
+            Action<string> onCancel)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            EnsureDispatcher().OpenImeInput(id, normalizedCanvasRect, text, placeholder, maxLength, styleJson, onChange, onSubmit, onBlur, onCancel);
+#endif
+        }
+
+        public static void UpdateImeInputRect(string id, Rect normalizedCanvasRect)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (dispatcher != null && !string.IsNullOrEmpty(id))
+                SeabreezeWebGL_ImeUpdateRect(id, normalizedCanvasRect.x, normalizedCanvasRect.y, normalizedCanvasRect.width, normalizedCanvasRect.height);
+#endif
+        }
+
+        public static void SetImeInputText(string id, string text)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (dispatcher != null && !string.IsNullOrEmpty(id))
+                SeabreezeWebGL_ImeSetText(id, text ?? "");
+#endif
+        }
+
+        public static void CloseImeInput(string id = "")
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (dispatcher != null) dispatcher.CloseImeInput(id ?? "");
+#endif
+        }
+
+        public static void BindTmpInput(
+            TMP_InputField field,
+            string id,
+            string styleJson,
+            Action onSubmit,
+            Action onCancel = null,
+            Func<bool> canOpen = null)
+        {
+#if UNITY_WEBGL && !UNITY_EDITOR
+            if (field == null) return;
+            var binder = field.GetComponent<WebGLTmpImeBinder>() ?? field.gameObject.AddComponent<WebGLTmpImeBinder>();
+            binder.Configure(field, id, styleJson, onSubmit, onCancel, canOpen);
+#endif
+        }
+
         public static async Task<WebGLHttpResponse> SendJsonAsync(
             string method,
             string url,
@@ -356,7 +429,101 @@ namespace Seabreeze
                 public TaskCompletionSource<bool> Done = new TaskCompletionSource<bool>();
             }
 
+            sealed class ActiveIme
+            {
+                public string Id;
+                public Action<string> OnChange;
+                public Action<string> OnSubmit;
+                public Action<string> OnBlur;
+                public Action<string> OnCancel;
+            }
+
             readonly Dictionary<string, ActiveStream> active = new Dictionary<string, ActiveStream>();
+            ActiveIme activeIme;
+            public bool HasActiveIme => activeIme != null;
+
+            public void OpenImeInput(
+                string id,
+                Rect norm,
+                string text,
+                string placeholder,
+                int maxLength,
+                string styleJson,
+                Action<string> onChange,
+                Action<string> onSubmit,
+                Action<string> onBlur,
+                Action<string> onCancel)
+            {
+                if (string.IsNullOrEmpty(id)) id = "ime";
+                activeIme = new ActiveIme
+                {
+                    Id = id,
+                    OnChange = onChange,
+                    OnSubmit = onSubmit,
+                    OnBlur = onBlur,
+                    OnCancel = onCancel
+                };
+                WebGLInput.captureAllKeyboardInput = false;
+                SeabreezeWebGL_ImeOpen(
+                    id,
+                    Mathf.Clamp01(norm.x),
+                    Mathf.Clamp01(norm.y),
+                    Mathf.Clamp(norm.width, 0.05f, 1f),
+                    Mathf.Clamp(norm.height, 0.02f, 1f),
+                    text ?? "",
+                    placeholder ?? "",
+                    maxLength,
+                    styleJson ?? "{}",
+                    gameObject.name);
+            }
+
+            public void CloseImeInput(string id)
+            {
+                if (activeIme != null && (string.IsNullOrEmpty(id) || activeIme.Id == id))
+                {
+                    activeIme = null;
+                    WebGLInput.captureAllKeyboardInput = true;
+                }
+                SeabreezeWebGL_ImeClose(id ?? "");
+            }
+
+            public void OnWebGLImeEvent(string payload)
+            {
+                JObject evt;
+                try { evt = JObject.Parse(payload); } catch { return; }
+                string id = (string)evt["id"] ?? "";
+                string kind = (string)evt["kind"] ?? "";
+                string text = (string)evt["text"] ?? "";
+                var current = activeIme;
+                if (current == null || current.Id != id) return;
+
+                if (kind == "change")
+                {
+                    try { current.OnChange?.Invoke(text); } catch (Exception ex) { Debug.LogWarning("[WebGLIme] change error: " + ex.Message); }
+                }
+                else if (kind == "submit")
+                {
+                    try { current.OnSubmit?.Invoke(text); } catch (Exception ex) { Debug.LogWarning("[WebGLIme] submit error: " + ex.Message); }
+                }
+                else if (kind == "blur")
+                {
+                    activeIme = null;
+                    WebGLInput.captureAllKeyboardInput = true;
+                    try { current.OnBlur?.Invoke(text); } catch (Exception ex) { Debug.LogWarning("[WebGLIme] blur error: " + ex.Message); }
+                }
+                else if (kind == "cancel")
+                {
+                    activeIme = null;
+                    WebGLInput.captureAllKeyboardInput = true;
+                    try { current.OnCancel?.Invoke(text); } catch (Exception ex) { Debug.LogWarning("[WebGLIme] cancel error: " + ex.Message); }
+                }
+            }
+
+            void OnDestroy()
+            {
+                WebGLInput.captureAllKeyboardInput = true;
+                SeabreezeWebGL_ImeClose("");
+            }
 
             public Task OpenLineStreamAsync(
                 string method,
@@ -441,6 +608,164 @@ namespace Seabreeze
                     entry.Done.TrySetException(new InvalidOperationException(string.IsNullOrEmpty(data) ? "stream_error" : data));
                 }
             }
+        }
+
+        sealed class WebGLTmpImeBinder : MonoBehaviour
+        {
+            TMP_InputField field;
+            string id;
+            string styleJson;
+            Action onSubmit;
+            Action onCancel;
+            Func<bool> canOpen;
+            bool imeOpen;
+            string lastSyncedText = "";
+            Rect lastNorm;
+            readonly Vector3[] corners = new Vector3[4];
+
+            public void Configure(TMP_InputField target, string imeId, string style, Action submit, Action cancel, Func<bool> ready)
+            {
+                field = target;
+                id = string.IsNullOrEmpty(imeId) ? ("tmp-" + target.GetInstanceID()) : imeId;
+                styleJson = style ?? "{}";
+                onSubmit = submit;
+                onCancel = cancel;
+                canOpen = ready;
+            }
+
+            bool TryComputeNormalizedRect(out Rect norm)
+            {
+                norm = default;
+                if (field == null || Screen.width <= 0 || Screen.height <= 0) return false;
+                var rt = field.textViewport != null ? field.textViewport : (RectTransform)field.transform;
+                if (rt == null) return false;
+                rt.GetWorldCorners(corners);
+                var canvas = rt.GetComponentInParent<Canvas>(true)?.rootCanvas;
+                var cam = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+                Vector2 bl = RectTransformUtility.WorldToScreenPoint(cam, corners[0]);
+                Vector2 tr = RectTransformUtility.WorldToScreenPoint(cam, corners[2]);
+                float x = Mathf.Clamp01(Mathf.Min(bl.x, tr.x) / Screen.width);
+                float right = Mathf.Clamp01(Mathf.Max(bl.x, tr.x) / Screen.width);
+                float yBottom = Mathf.Clamp01(Mathf.Min(bl.y, tr.y) / Screen.height);
+                float yTop = Mathf.Clamp01(Mathf.Max(bl.y, tr.y) / Screen.height);
+                float w = right - x;
+                float h = yTop - yBottom;
+                if (w < 0.02f || h < 0.01f) return false;
+                // Convert Unity bottom-left screen coordinates to CSS top-left normalized coordinates.
+                norm = new Rect(x, 1f - yTop, w, h);
+                return true;
+            }
+
+            void LateUpdate()
+            {
+                if (field == null) return;
+                bool allowed = field.interactable && field.gameObject.activeInHierarchy && (canOpen == null || canOpen());
+                if (!allowed)
+                {
+                    if (imeOpen) CloseSelf();
+                    return;
+                }
+
+                if (!imeOpen && field.isFocused)
+                {
+                    if (TryComputeNormalizedRect(out var rect))
+                    {
+                        imeOpen = true;
+                        lastNorm = rect;
+                        lastSyncedText = field.text ?? "";
+                        string placeholderText = (field.placeholder as TMP_Text)?.text ?? "";
+                        OpenImeInput(
+                            id,
+                            rect,
+                            lastSyncedText,
+                            placeholderText,
+                            field.characterLimit > 0 ? field.characterLimit : 300,
+                            styleJson,
+                            HandleChange,
+                            HandleSubmit,
+                            HandleBlur,
+                            HandleCancel);
+                    }
+                    return;
+                }
+
+                if (imeOpen)
+                {
+                    string currentText = field.text ?? "";
+                    if (currentText != lastSyncedText)
+                    {
+                        lastSyncedText = currentText;
+                        SetImeInputText(id, currentText);
+                    }
+                    if (TryComputeNormalizedRect(out var rect) &&
+                        (Mathf.Abs(rect.x - lastNorm.x) > 0.002f ||
+                         Mathf.Abs(rect.y - lastNorm.y) > 0.002f ||
+                         Mathf.Abs(rect.width - lastNorm.width) > 0.002f ||
+                         Mathf.Abs(rect.height - lastNorm.height) > 0.002f))
+                    {
+                        lastNorm = rect;
+                        UpdateImeInputRect(id, rect);
+                    }
+                }
+            }
+
+            void HandleChange(string text)
+            {
+                if (field == null) return;
+                lastSyncedText = text ?? "";
+                field.SetTextWithoutNotify(lastSyncedText);
+                field.onValueChanged?.Invoke(lastSyncedText);
+            }
+
+            void HandleSubmit(string text)
+            {
+                if (field == null) return;
+                lastSyncedText = text ?? "";
+                field.SetTextWithoutNotify(lastSyncedText);
+                field.onValueChanged?.Invoke(lastSyncedText);
+                onSubmit?.Invoke();
+                if (field != null)
+                {
+                    string after = field.text ?? "";
+                    lastSyncedText = after;
+                    if (imeOpen) SetImeInputText(id, after);
+                }
+            }
+
+            void HandleBlur(string text)
+            {
+                imeOpen = false;
+                if (field == null) return;
+                lastSyncedText = text ?? "";
+                field.SetTextWithoutNotify(lastSyncedText);
+                field.onValueChanged?.Invoke(lastSyncedText);
+                field.DeactivateInputField();
+                if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject == field.gameObject)
+                    EventSystem.current.SetSelectedGameObject(null);
+            }
+
+            void HandleCancel(string text)
+            {
+                imeOpen = false;
+                if (field == null) return;
+                lastSyncedText = text ?? "";
+                field.SetTextWithoutNotify(lastSyncedText);
+                field.onValueChanged?.Invoke(lastSyncedText);
+                field.DeactivateInputField();
+                if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject == field.gameObject)
+                    EventSystem.current.SetSelectedGameObject(null);
+                onCancel?.Invoke();
+            }
+
+            void CloseSelf()
+            {
+                if (!imeOpen) return;
+                imeOpen = false;
+                CloseImeInput(id);
+            }
+
+            void OnDisable() => CloseSelf();
+            void OnDestroy() => CloseSelf();
         }
 #endif
     }

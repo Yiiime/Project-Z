@@ -105,6 +105,13 @@ namespace Seabreeze
             input.textViewport=area;input.textComponent=entered;input.richText=false;input.caretColor=BubbleInk;input.customCaretColor=true;
             var hint=Label("Placeholder",area,Vector2.zero,Vector2.zero,Vector2.zero,Vector2.zero,"写下想说的话…",23,new Color(.2f,.23f,.30f,.63f));Fill(hint.rectTransform);hint.richText=false;input.placeholder=hint;
             input.onSubmit.AddListener(_=>Send());
+            WebGLPlatformBridge.BindTmpInput(
+                input,
+                "memory-dialogue",
+                "{\"bg\":\"rgba(238,240,250,0.96)\",\"color\":\"#252a38\",\"border\":\"1px solid rgba(110,120,160,0.35)\",\"radius\":18,\"padding\":\"0 12px\",\"fontScale\":0.54}",
+                Send,
+                CloseConversationView,
+                ()=>PlayerInputReady&&playerGroup!=null&&playerGroup.interactable&&playerGroup.alpha>0.9f&&memory!=null&&memory.PlayerChatOpen);
             BuildPhotoControls(dock.rectTransform);
             sendSurface=Panel("发送",dock.transform,new Vector2(1,.5f),new Vector2(1,.5f),new Vector2(-12,0),new Vector2(98,48),new Color(1,1,1,.28f),true);
             var sendPanel=sendSurface;

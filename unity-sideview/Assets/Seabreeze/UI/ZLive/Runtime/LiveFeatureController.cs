@@ -156,6 +156,7 @@ public sealed partial class LiveFeatureController:MonoBehaviour {
         catch(Exception e){if(!disposed)Error(e);}finally{resuming=false;}
     }
     void OnApplicationFocus(bool focus){
+        if(!focus&&Seabreeze.WebGLPlatformBridge.IsImeInputOpen)return;
         if(SessionClosing||stopRequested||requestingMicrophonePermission||transport==null||string.IsNullOrEmpty(transport.SessionId)||disposed||leaving)return;
         if(focus){_=ResumeRoom();return;}
         CancelCompanion();locallyPaused=true;audioPlayer.Pause(true);_=Observe(transport.Control("pause"));
