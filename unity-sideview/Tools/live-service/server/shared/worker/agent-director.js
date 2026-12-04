@@ -588,6 +588,27 @@ function extractEarlyHostSpeech(source, bridged) {
   return null;
 }
 
+function validationFeedbackText(feedback, mappedContext) {
+  const inbox = mappedContext?.host?.inbox || [];
+  const playerIds = inbox.filter(m => m.mine).map(m => m.id);
+  const allowedIds = inbox.map(m => m.id);
+  if (feedback === 'direct_reply_required') {
+    const idsText = playerIds.length ? `（待处理玩家消息编号：${JSON.stringify(playerIds)}）` : '';
+    const toolHint = mappedContext?.scene?.tools?.includes('draw_guest')
+      ? '本轮同时要求调用 draw_guest，请保持 action=tool、tool={name:"draw_guest",args:{}}，并把上述玩家编号放入 handledIds。'
+      : '请不要使用 wait，并在 handledIds 中包含至少一个上述玩家编号。';
+    return `direct_reply_required${idsText}：host.inbox 中有未回复的玩家消息，handledIds 必须包含 mine=true 玩家消息的 inbox_ 编号。${toolHint}`;
+  }
+  if (feedback === 'arrival_lottery_required') {
+    const extra = playerIds.length ? `，同时把玩家消息编号 ${JSON.stringify(playerIds)} 放入 handledIds` : '';
+    return `arrival_lottery_required：暖场已完成，本轮必须 action=tool 且 tool={name:"draw_guest",args:{}}${extra}。`;
+  }
+  if (feedback === 'unknown_handled_id') {
+    return `unknown_handled_id：handledIds 只能填本轮 host.inbox 里的编号 ${JSON.stringify(allowedIds)}，不可填其他事件或记忆 ID。`;
+  }
+  return feedback;
+}
+
 async function generate(value,secret,options) {
   const controller=new AbortController(),timeout=value.kind==='repair'?4000:value.kind==='quality'?2000:value.kind==='session'?6000:value.kind==='topic'?3000:value.kind==='review'?4000:value.kind==='audience'?AGENT_BUNDLE.policy.audience.generationDeadlineMs:value.kind==='host'?(AGENT_BUNDLE.policy.host.toolPlanningTimeoutMs||20000):AGENT_BUNDLE.policy.host.providerTimeoutMs;
   let timer;const abort=()=>controller.abort();options.signal?.addEventListener('abort',abort,{once:true});
@@ -596,7 +617,7 @@ async function generate(value,secret,options) {
     const character=options.character&&["host","audience"].includes(value.kind)?options.character:null;
     const prepared=character?await character.prepare(value):null;
     const generatedAt=options.now(),refs=hostReferences(value),envelope=buildAgentRequest(refs.value,generatedAt),release=value.kind==='review'&&value.context.candidate.role==='host'&&options.compactReview&&options.reviewPolicy!=='legacy',sentenceStreaming=!character&&!!options.onSentence&&value.kind==='host'&&!!value.context.call&&!value.context.activeSkill,earlySpeechStreaming=!sentenceStreaming&&!!options.onEarlySpeech&&value.kind==='host'&&!value.context.activeSkill,streaming=sentenceStreaming||earlySpeechStreaming;
-    if(value.kind==='host'){envelope.system+=utterancePrompt(['z']);if(value.context.host.validationFeedback)envelope.system+='\n上一轮未发布，校验问题：'+value.context.host.validationFeedback+'。请按当前契约重新决定和输出，不复用无效字段，不声称上轮已说过或做过。';}
+    if(value.kind==='host'){envelope.system+=utterancePrompt(['z']);if(value.context.host.validationFeedback)envelope.system+='\n上一轮未发布，校验问题：'+validationFeedbackText(value.context.host.validationFeedback,refs.value.context)+'。请按当前契约重新决定和输出，不复用无效字段，不声称上轮已说过或做过。';}
     if(sentenceStreaming)envelope.system+='\n连麦传输：按 action、sessionDecision、actorId、delivery、expression、mood、gesture、transition、handledIds、audienceMessageIds、speech、wakeAfterMs、continuation、memory、agendaUpdates、tool 顺序输出JSON。普通聊天sessionDecision为null；收播按原规则输出决定。每句独立完整，用句号或问号结尾，首句直接回应玩家，短答优先，不用独立的嗯/来啦填充。最多三句，不改变唱歌工具与收播规则。audienceMessageIds最多选一个有证据的候选ID；先回应玩家，再提及弹幕。';
     else if(earlySpeechStreaming&&!character)envelope.system+='\n输出顺序：优先按 action、actorId、delivery、mood、expression、speech 顺序输出，再输出其余字段。';
     if(release){try{hardReviewCheck(value.context);}catch(e){throw error(409,e.message);}envelope.input=releaseInput(value.context,{expanded:!!options.reviewExpanded,persona:Z_PERSONA,world:value.context.broadcast?{...Z_CURRENT_WORLD,day:value.context.broadcast.day,stage:value.context.broadcast.stage}:Z_CURRENT_WORLD});envelope.system=AGENT_BUNDLE.review.release;}else if(options.compactReview&&value.kind==='review'&&value.context.candidate.role==='host')envelope.input=compactReviewInput(envelope.input);
@@ -611,7 +632,11 @@ async function generate(value,secret,options) {
       envelope.input={...envelope.input,scene:value.context.scene};
     }
     if(character)character.wrap(envelope,prepared,value.kind);
-    if(value.kind==='host'&&value.context.scene?.mode==='arrival')envelope.system+='\n最终输出限制：speech最多42字，1–2个短句。普通暖场continuation=continue。不要超过直播字幕框两行。';
+    if(value.kind==='host'&&value.context.scene?.mode==='arrival'){
+      const playerIds=refs.value.context.host.inbox.filter(m=>m.mine).map(m=>m.id);
+      envelope.system+='\n最终输出限制：speech最多42字，1–2个短句。普通暖场continuation=continue。不要超过直播字幕框两行。'+
+        (playerIds.length?`本轮host.inbox有待处理玩家消息${JSON.stringify(playerIds)}，不可wait，且handledIds必须包含至少一个该玩家编号`+(value.context.scene.tools?.includes('draw_guest')?'（即使本轮调用draw_guest也必须同时填入handledIds，可在台词开头顺口轻接一句再自然引出第1000场惊喜）':'')+'。':'');
+    }
     if(value.kind==='host'&&value.context.scene?.mode==='first_evening'){
       const allowed=refs.value.context.host.inbox.map(m=>m.id);
       envelope.system+='\n本轮优先依据：'+JSON.stringify(value.context.scene.recapFocus)+'；为null时不再轮流重讲旧事，只回应眼前弹幕或说自己的此刻感受。已经说过或正在播放：'+JSON.stringify(value.context.scene.recentSpeech||[])+'。不得换词重复这些内容。烟花地点固定是沙滩，之后才回广场；virtualAudience也必须遵守，不能说广场配烟花。';
@@ -640,7 +665,7 @@ async function generate(value,secret,options) {
     }):null;
     const data=isSse?{choices:[{finish_reason:'stop',message:{content:streamed}}]}:JSON.parse(await readBounded(response.body,131072,controller.signal));
     if(data?.choices?.[0]?.finish_reason!=='stop')throw error(502,'agent_invalid_reply');
-    let parsed,characterTurn;try{let content=data.choices[0].message.content;if(character){const decoded=character.decode(content,prepared,value.kind);content=decoded.native;characterTurn=decoded.turn;}parsed=parseAgentReply(value.kind==='audience'?adaptAudienceReply(content,value,generatedAt):refs.restore(content),value,{release,requireUtterance:true});}catch(cause){reportInvalidReply(options,value,secret,data.choices[0].message.content);throw Object.assign(error(502,'agent_invalid_reply','主 Agent 提议未通过当前状态校验。'),{validationReason:cause.validationReason||(/^(invalid_|actor_id_|direct_reply)/.test(cause.message)?cause.message:'reply_schema')});}
+    let parsed,characterTurn;try{let content=data.choices[0].message.content;if(character){const decoded=character.decode(content,prepared,value.kind);content=decoded.native;characterTurn=decoded.turn;}parsed=parseAgentReply(value.kind==='audience'?adaptAudienceReply(content,value,generatedAt):refs.restore(content),value,{release,requireUtterance:true});}catch(cause){reportInvalidReply(options,value,secret,data.choices[0].message.content);throw Object.assign(error(502,'agent_invalid_reply','主 Agent 提议未通过当前状态校验。'),{validationReason:cause.validationReason||(/^(invalid_|actor_id_|direct_reply|arrival_)/.test(cause.message)?cause.message:'reply_schema')});}
     if(character)await character.proposed(prepared,characterTurn,parsed,value.kind);
     if(emitted.length&&(parsed.sessionDecision||parsed.action!=='speak'||emitted.join('')!==completeHostSentences(parsed.speech,true).map(s=>s.trim()).join('')||Object.entries(header).some(([k,v])=>JSON.stringify(v)!==JSON.stringify(parsed[k]))))throw error(502,'agent_invalid_reply');
     try{options.metrics?.({kind:value.kind,release:!!release,expanded:!!options.reviewExpanded,elapsedMs:options.now()-generatedAt,inputChars:envelope.system.length+JSON.stringify(envelope.input).length,promptTokens:data.usage?.prompt_tokens,completionTokens:data.usage?.completion_tokens,cacheHitTokens:data.usage?.prompt_cache_hit_tokens});}catch{}

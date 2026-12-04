@@ -619,9 +619,42 @@ namespace Seabreeze
             Action onCancel;
             Func<bool> canOpen;
             bool imeOpen;
+            bool unityTextHidden;
+            bool savedCustomCaret;
+            Color savedCaretColor;
             string lastSyncedText = "";
             Rect lastNorm;
             readonly Vector3[] corners = new Vector3[4];
+
+            void SetUnityTextHidden(bool hidden)
+            {
+                if (field == null || unityTextHidden == hidden) return;
+                unityTextHidden = hidden;
+                if (field.textComponent != null)
+                {
+                    var cg = field.textComponent.GetComponent<CanvasGroup>() ?? field.textComponent.gameObject.AddComponent<CanvasGroup>();
+                    cg.alpha = hidden ? 0f : 1f;
+                }
+                if (field.placeholder != null)
+                {
+                    var cg = field.placeholder.GetComponent<CanvasGroup>() ?? field.placeholder.gameObject.AddComponent<CanvasGroup>();
+                    cg.alpha = hidden ? 0f : 1f;
+                }
+                if (hidden)
+                {
+                    savedCustomCaret = field.customCaretColor;
+                    savedCaretColor = field.caretColor;
+                    field.customCaretColor = true;
+                    field.caretColor = Color.clear;
+                }
+                else
+                {
+                    field.customCaretColor = savedCustomCaret;
+                    field.caretColor = savedCaretColor;
+                }
+                foreach (var caret in field.GetComponentsInChildren<TMP_SelectionCaret>(true))
+                    caret.enabled = !hidden;
+            }
 
             public void Configure(TMP_InputField target, string imeId, string style, Action submit, Action cancel, Func<bool> ready)
             {
@@ -671,6 +704,7 @@ namespace Seabreeze
                     if (TryComputeNormalizedRect(out var rect))
                     {
                         imeOpen = true;
+                        SetUnityTextHidden(true);
                         lastNorm = rect;
                         lastSyncedText = field.text ?? "";
                         string placeholderText = (field.placeholder as TMP_Text)?.text ?? "";
@@ -691,6 +725,8 @@ namespace Seabreeze
 
                 if (imeOpen)
                 {
+                    foreach (var caret in field.GetComponentsInChildren<TMP_SelectionCaret>(true))
+                        if (caret.enabled) caret.enabled = false;
                     string currentText = field.text ?? "";
                     if (currentText != lastSyncedText)
                     {
@@ -735,6 +771,7 @@ namespace Seabreeze
             void HandleBlur(string text)
             {
                 imeOpen = false;
+                SetUnityTextHidden(false);
                 if (field == null) return;
                 lastSyncedText = text ?? "";
                 field.SetTextWithoutNotify(lastSyncedText);
@@ -747,6 +784,7 @@ namespace Seabreeze
             void HandleCancel(string text)
             {
                 imeOpen = false;
+                SetUnityTextHidden(false);
                 if (field == null) return;
                 lastSyncedText = text ?? "";
                 field.SetTextWithoutNotify(lastSyncedText);
@@ -761,6 +799,7 @@ namespace Seabreeze
             {
                 if (!imeOpen) return;
                 imeOpen = false;
+                SetUnityTextHidden(false);
                 CloseImeInput(id);
             }
 

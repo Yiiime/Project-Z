@@ -40,19 +40,30 @@ public sealed partial class LiveFeatureController {
         if (input == null || document == null || document.rootVisualElement == null) return false;
         var rootRect = document.rootVisualElement.worldBound;
         var wb = input.worldBound;
-        if (rootRect.width < 1f || rootRect.height < 1f || wb.width < 10f || wb.height < 10f) return false;
+        var cb = composer != null ? composer.worldBound : wb;
+        if (rootRect.width < 1f || rootRect.height < 1f || wb.width < 10f || cb.height < 10f) return false;
+        float x = wb.x;
+        float w = Mathf.Max(10f, wb.width - 4f);
+        float y = cb.y + 1f;
+        float h = Mathf.Max(10f, cb.height - 2f);
         norm = new Rect(
-            Mathf.Clamp01(wb.x / rootRect.width),
-            Mathf.Clamp01(wb.y / rootRect.height),
-            Mathf.Clamp(wb.width / rootRect.width, 0.05f, 1f),
-            Mathf.Clamp(wb.height / rootRect.height, 0.02f, 1f));
+            Mathf.Clamp01(x / rootRect.width),
+            Mathf.Clamp01(y / rootRect.height),
+            Mathf.Clamp(w / rootRect.width, 0.05f, 1f),
+            Mathf.Clamp(h / rootRect.height, 0.02f, 1f));
         return true;
+    }
+
+    void SetWebGLChatInputHidden(bool hidden) {
+        if (input == null) return;
+        input.style.opacity = hidden ? new StyleFloat(0f) : StyleKeyword.Null;
     }
 
     void OpenWebGLChatIme() {
         if (disposed || leaving || Preloading || chatCollapsed || !connected || SessionInputBlocked || input == null) return;
         if (!TryGetWebGLChatRect(out var rect)) return;
         webglChatImeOpen = true;
+        SetWebGLChatInputHidden(true);
         composer?.AddToClassList("focused");
         int limit = (bool?)state?["call"]?["active"] == true ? 360 : 120;
         Seabreeze.WebGLPlatformBridge.OpenImeInput(
@@ -61,7 +72,7 @@ public sealed partial class LiveFeatureController {
             input.value ?? "",
             input.textEdition?.placeholder ?? "和 Z 聊聊…",
             limit,
-            "{\"bg\":\"rgba(22,28,44,0.96)\",\"color\":\"#f4f3f8\",\"border\":\"1px solid rgba(196,184,240,0.42)\",\"radius\":12,\"padding\":\"0 12px\",\"fontScale\":0.46}",
+            "{\"bg\":\"transparent\",\"color\":\"#f5f2fa\",\"placeholderColor\":\"rgba(245,242,250,0.45)\",\"border\":\"none\",\"radius\":0,\"padding\":\"0\",\"fontScale\":0.38}",
             text => {
                 input.SetValueWithoutNotify(text ?? "");
                 inputRevision++;
@@ -75,6 +86,7 @@ public sealed partial class LiveFeatureController {
             },
             text => {
                 webglChatImeOpen = false;
+                SetWebGLChatInputHidden(false);
                 input.SetValueWithoutNotify(text ?? "");
                 inputRevision++;
                 input.Blur();
@@ -83,6 +95,7 @@ public sealed partial class LiveFeatureController {
             },
             text => {
                 webglChatImeOpen = false;
+                SetWebGLChatInputHidden(false);
                 input.SetValueWithoutNotify(text ?? "");
                 inputRevision++;
                 input.Blur();
@@ -94,6 +107,7 @@ public sealed partial class LiveFeatureController {
     void CloseWebGLChatIme() {
         if (!webglChatImeOpen) return;
         webglChatImeOpen = false;
+        SetWebGLChatInputHidden(false);
         Seabreeze.WebGLPlatformBridge.CloseImeInput(WebGLChatImeId);
     }
 

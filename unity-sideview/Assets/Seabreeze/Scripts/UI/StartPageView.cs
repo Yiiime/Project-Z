@@ -320,7 +320,7 @@ namespace Seabreeze
             WebGLPlatformBridge.BindTmpInput(
                 field,
                 "start-player-name",
-                "{\"bg\":\"rgba(232,227,242,0.98)\",\"color\":\"#2b3a4f\",\"border\":\"1px solid rgba(97,77,133,0.45)\",\"radius\":10,\"padding\":\"0 16px\",\"fontScale\":0.44}",
+                "{\"bg\":\"transparent\",\"color\":\"#2b3a4f\",\"placeholderColor\":\"rgba(43,58,79,0.45)\",\"border\":\"none\",\"radius\":0,\"padding\":\"0 16px\",\"fontScale\":0.42}",
                 AcceptName,
                 CloseModal,
                 () => !busy && modal != null);

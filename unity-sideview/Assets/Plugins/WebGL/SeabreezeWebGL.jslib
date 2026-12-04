@@ -463,19 +463,25 @@ mergeInto(LibraryManager.library, {
             if (!rect || rect.width <= 0 || rect.height <= 0) return;
             var left = rect.left + ime.norm.x * rect.width;
             var top = rect.top + ime.norm.y * rect.height;
-            var width = Math.max(80, ime.norm.w * rect.width);
-            var height = Math.max(24, ime.norm.h * rect.height);
+            var width = Math.max(60, ime.norm.w * rect.width);
+            var height = Math.max(20, ime.norm.h * rect.height);
             var el = ime.el;
-            el.style.left = Math.round(left) + 'px';
-            el.style.top = Math.round(top) + 'px';
-            el.style.width = Math.round(width) + 'px';
-            el.style.height = Math.round(height) + 'px';
-            var fontPx = Math.max(13, Math.min(28, Math.round(height * (ime.norm.fontScale || 0.52))));
+            el.style.left = left.toFixed(1) + 'px';
+            el.style.top = top.toFixed(1) + 'px';
+            el.style.width = width.toFixed(1) + 'px';
+            el.style.height = height.toFixed(1) + 'px';
+            var fontPx = Math.max(12, Math.min(28, Math.round(height * (ime.norm.fontScale || 0.48))));
             el.style.fontSize = fontPx + 'px';
-            el.style.lineHeight = Math.max(18, Math.round(height - 2)) + 'px';
+            el.style.lineHeight = height.toFixed(1) + 'px';
           },
           ensureElement: function () {
             if (ime.el && ime.el.parentNode) return ime.el;
+            if (!document.getElementById('seabreeze-ime-style')) {
+              var css = document.createElement('style');
+              css.id = 'seabreeze-ime-style';
+              css.textContent = '#seabreeze-ime-input{appearance:none;-webkit-appearance:none;background:transparent;border:none;box-shadow:none;outline:none;}#seabreeze-ime-input::placeholder{color:var(--ime-placeholder,rgba(245,242,250,0.48));opacity:1;}';
+              document.head.appendChild(css);
+            }
             var host = document.getElementById('stage') || document.body;
             var el = document.createElement('input');
             el.id = 'seabreeze-ime-input';
@@ -489,6 +495,7 @@ mergeInto(LibraryManager.library, {
             el.style.display = 'none';
             el.style.boxSizing = 'border-box';
             el.style.outline = 'none';
+            el.style.boxShadow = 'none';
             el.style.margin = '0';
             el.style.fontFamily = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
             el.style.fontWeight = '400';
@@ -580,12 +587,18 @@ mergeInto(LibraryManager.library, {
         fontScale: typeof style.fontScale === 'number' ? style.fontScale : 0.52
       };
 
-      el.style.background = style.bg || 'rgba(18, 26, 40, 0.94)';
+      el.style.background = style.bg || 'transparent';
       el.style.color = style.color || '#f4f3f8';
       el.style.caretColor = style.caret || style.color || '#f4f3f8';
-      el.style.border = style.border || '1px solid rgba(255,255,255,0.22)';
-      el.style.borderRadius = (typeof style.radius === 'number' ? style.radius : 12) + 'px';
-      el.style.padding = style.padding || '0 12px';
+      el.style.border = style.border || 'none';
+      el.style.boxShadow = 'none';
+      el.style.borderRadius = (typeof style.radius === 'number' ? style.radius : 0) + 'px';
+      el.style.padding = style.padding || '0';
+      if (style.placeholderColor) {
+        el.style.setProperty('--ime-placeholder', style.placeholderColor);
+      } else {
+        el.style.removeProperty('--ime-placeholder');
+      }
       el.maxLength = maxLength > 0 ? maxLength : 512;
       el.placeholder = placeholder;
       if (el.value !== text) el.value = text;

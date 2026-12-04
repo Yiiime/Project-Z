@@ -103,7 +103,7 @@ namespace Seabreeze
                 WebGLPlatformBridge.BindTmpInput(
                     field,
                     "phone-chat-" + actorId,
-                    "{\"bg\":\"rgba(22,35,56,0.96)\",\"color\":\"#f5f2fa\",\"border\":\"1px solid rgba(200,210,235,0.32)\",\"radius\":12,\"padding\":\"0 10px\",\"fontScale\":0.5}",
+                    "{\"bg\":\"transparent\",\"color\":\"#f5f2fa\",\"placeholderColor\":\"rgba(205,212,232,0.58)\",\"border\":\"none\",\"radius\":0,\"padding\":\"0\",\"fontScale\":0.50}",
                     () => SendPhoneReply(actorId),
                     null,
                     () => !overlayBusy && !sending && IsPhonePage(overlayMode));

@@ -141,3 +141,37 @@ test('provider_daily_limit 429 from cloud budget surfaces typed agent_daily_limi
   err=>err.code==='agent_daily_limit'
  );
 });
+
+test('arrival draw_guest turn with pending player message instructs handledIds and actionable retry feedback',async()=>{
+ let capturedSystem='';
+ const providers=new Providers({DEEPSEEK_API_KEY:'test-key'},{fetch:async(_url,options)=>{
+  capturedSystem=JSON.parse(options.body).messages[0].content;
+  return Response.json({choices:[{finish_reason:'stop',message:{content:JSON.stringify({
+   action:'tool',actorId:'z',delivery:'轻快惊喜地说。',expression:'happy',
+   speech:'哈哈说起来，今天刚好是第1000场直播！想送位朋友来月亮岛玩七天。',
+   mood:'happy',gesture:'none',transition:'smooth',
+   handledIds:['inbox_2'],wakeAfterMs:2000,continuation:'await_event',memory:'',agendaUpdates:[],
+   tool:{name:'draw_guest',args:{}},virtualAudience:[]
+  })}}]});
+ }});
+ const payload={
+  kind:'host',requestId:crypto.randomUUID(),eventId:'ev-draw',message:'请决定直播下一步。',
+  context:{
+   phase:'chat',activeSkill:null,publicEvents:[],
+   mediaRuntime:{audioEnabled:true,ttsAvailable:true},
+   host:{
+    inbox:[
+     {id:'v-1',name:'小满',text:'晚上好呀',mine:false,speakerId:'virtual_1',recipientIds:['z']},
+     {id:'z-msg-4',name:'李',text:'事实上',mine:true,speakerId:'player',recipientIds:['z']}
+    ],
+    memory:'',recentExpressions:[],validationFeedback:'direct_reply_required'
+   }
+  }
+ };
+ const reply=await providers.generate('test',payload,{sceneContext:{...input,phase:'opening',tools:['draw_guest']}});
+ assert.equal(reply.tool.name,'draw_guest');
+ assert.deepEqual(reply.handledIds,['z-msg-4']);
+ assert(capturedSystem.includes('["inbox_2"]'));
+ assert(capturedSystem.includes('即使本轮调用draw_guest也必须同时填入handledIds'));
+ assert(capturedSystem.includes('handledIds 必须包含 mine=true 玩家消息的 inbox_ 编号'));
+});

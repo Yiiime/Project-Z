@@ -108,7 +108,7 @@ namespace Seabreeze
             WebGLPlatformBridge.BindTmpInput(
                 input,
                 "memory-dialogue",
-                "{\"bg\":\"rgba(238,240,250,0.96)\",\"color\":\"#252a38\",\"border\":\"1px solid rgba(110,120,160,0.35)\",\"radius\":18,\"padding\":\"0 12px\",\"fontScale\":0.54}",
+                "{\"bg\":\"transparent\",\"color\":\"#252a38\",\"placeholderColor\":\"rgba(51,59,77,0.63)\",\"border\":\"none\",\"radius\":0,\"padding\":\"0\",\"fontScale\":0.64}",
                 Send,
                 CloseConversationView,
                 ()=>PlayerInputReady&&playerGroup!=null&&playerGroup.interactable&&playerGroup.alpha>0.9f&&memory!=null&&memory.PlayerChatOpen);
